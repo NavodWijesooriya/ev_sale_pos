@@ -30,6 +30,7 @@ import { activeSale } from "@/lib/sale-status"
 import { getDocumentsDashboardCounts } from "@/app/actions/documents"
 import { getDownPaymentBalanceSummary } from "@/app/actions/down-payments"
 import { canViewDocuments } from "@/lib/documents"
+import { loadSupplierDueSummary } from "@/lib/supplier-bike-payments-server"
 
 export const instant = false
 
@@ -142,6 +143,10 @@ export default async function DashboardPage() {
   // Received documents: only for people who can open those pages (counts are branch-scoped too).
   const documentCounts = canViewDocuments(dealershipUser) ? await getDocumentsDashboardCounts() : null
   const downPaymentBalances = canViewDocuments(dealershipUser) ? await getDownPaymentBalanceSummary() : null
+  // What is owed to suppliers for bikes already sold: only for the owner and users granted supplier bike payments.
+  const supplierDue = hasPermission(dealershipUser, "MANAGE_SUPPLIER_PAYMENTS")
+    ? await loadSupplierDueSummary({ ...dealershipUser, organizationId })
+    : null
   const stats: Stat[] = [
     {
       title: "EV Bikes In Stock",
@@ -193,6 +198,19 @@ export default async function DashboardPage() {
             iconColor: "text-amber-500",
             bgColor: "bg-amber-500/10 border-amber-500/20",
             href: "/dashboard/documents/delivery-orders",
+          },
+        ]
+      : []),
+    ...(supplierDue
+      ? [
+          {
+            title: "Supplier payments due",
+            value: formatLKR(supplierDue.dueNow),
+            change: supplierDue.count > 0 ? `${supplierDue.count} sold ${supplierDue.count === 1 ? "bike" : "bikes"} not yet paid to the supplier` : "No sold bikes waiting for supplier payment",
+            icon: Coins,
+            iconColor: "text-orange-500",
+            bgColor: "bg-orange-500/10 border-orange-500/20",
+            href: "/dashboard/suppliers/bike-payments",
           },
         ]
       : []),

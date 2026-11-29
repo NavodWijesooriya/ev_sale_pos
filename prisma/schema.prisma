@@ -87,6 +87,8 @@ model Organization {
   supplierCommissionReceipts SupplierCommissionReceipt[]
   deliveryOrders             DeliveryOrder[]
   downPaymentPayments        DownPaymentPayment[]
+  supplierBikePayables       SupplierBikePayable[]
+  supplierBikePayments       SupplierBikePayment[]
 }
 
 // Owner-configured commission rules. Finance rates live on FinanceCompany.defaultCommissionRate.
@@ -99,6 +101,8 @@ model CommissionSettings {
   rmvChargeFinance          Float        @default(14300) // RMV charge (LKR) on Finance sales
   rmvChargeCash             Float        @default(10300) // RMV charge (LKR) on Cash sales
   thirdPartyInsuranceAmount Float        @default(1200) // Third-party insurance (LKR), added when the box is ticked
+  // Default RMV charge (LKR) the dealership owes the supplier per bike; copied onto each new bike payable.
+  supplierRmvCharge         Float        @default(0)
   updatedAt                 DateTime     @updatedAt
   updatedById               String?
 }
@@ -245,6 +249,8 @@ model Supplier {
   cheques        Cheque[]
   advances       SupplierAdvance[]
   monthlyTargets SupplierMonthlyTarget[]
+  bikePayables   SupplierBikePayable[]
+  bikePayments   SupplierBikePayment[]
 }
 
 model VehicleModel {
@@ -313,6 +319,7 @@ model Vehicle {
   advancePayments    AdvancePayment[]
   transferItems      StockTransferItem[]
   ownershipTransfers VehicleOwnershipTransfer[]
+  supplierPayable    SupplierBikePayable?
 
   // Unit numbers (JM0101 ...) derive from the dealership's batch number, so they are unique per dealership.
   @@unique([organizationId, unitGrnNumber])
@@ -346,6 +353,7 @@ model GRN {
   vehicles           Vehicle[]
   paymentAllocations SupplierPaymentAllocation[]
   advanceAllocations SupplierAdvanceAllocation[]
+  bikePayables       SupplierBikePayable[]
 
   // Batch numbers (JM 01, JM 02 ...) run per dealership, so they only need to be unique within one.
   @@unique([organizationId, grnNumber])
@@ -1525,4 +1533,76 @@ model DownPaymentPayment {
 
   @@index([organizationId, paymentDate])
   @@index([saleId])
+}
+
+// ---------------------------------------------------------------------------------------------
+// Supplier payments per bike: the dealership pays the supplier for each bike only after that bike is sold.
+// One payable per bike received on a GRN. The DO amount and the supplier target commission are shown beside it
+// for information only and are NEVER netted against the balance.
+// ---------------------------------------------------------------------------------------------
+
+model SupplierBikePayable {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vehicleId      String       @unique
+  vehicle        Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  grnId          String
+  grn            GRN          @relation(fields: [grnId], references: [id], onDelete: Cascade)
+  supplierId     String?
+  supplier       Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  unitPrice Float // what the supplier charges for the bike (starts as the GRN line cost)
+  rmvCharge Float @default(0) // RMV charge owed to the supplier (starts as the organization default)
+  // Bumped on every price edit and payment change; writers compare it so two people never overwrite each other.
+  version   Int   @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payments SupplierBikePayment[]
+
+  @@index([organizationId, supplierId])
+  @@index([grnId])
+}
+
+enum SupplierBikePaymentStatus {
+  ACTIVE
+  VOIDED
+}
+
+model SupplierBikePayment {
+  id             String              @id @default(uuid())
+  organizationId String
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payableId      String
+  payable        SupplierBikePayable @relation(fields: [payableId], references: [id], onDelete: Cascade)
+  supplierId     String?
+  supplier       Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  // Payments made together in one bulk payment share a batch id (one line per bike).
+  batchId        String?
+
+  amount      Float
+  method      String // Cash | BankTransfer | CHEQUE
+  paymentDate DateTime
+  referenceNo String? // bank reference or cheque number
+  note        String?
+  status      SupplierBikePaymentStatus @default(ACTIVE)
+  // True when it was taken before the bike was sold (advance) or above the balance (overpayment): kept for review.
+  wasAdvance  Boolean                   @default(false)
+  wasOverpay  Boolean                   @default(false)
+
+  createdById   String?
+  createdByName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  voidedAt     DateTime?
+  voidedByName String?
+  voidReason   String?
+  editReason   String?
+
+  @@index([organizationId, paymentDate])
+  @@index([payableId])
+  @@index([batchId])
 }

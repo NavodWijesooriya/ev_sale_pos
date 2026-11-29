@@ -90,6 +90,11 @@ export const PERMISSION_DEFINITIONS = {
     label: "Record supplier payments",
     description: "Record supplier payments and apply supplier advances.",
   },
+  MANAGE_SUPPLIER_PAYMENTS: {
+    group: "Payments & Cheques",
+    label: "Supplier bike payments",
+    description: "See what is owed to suppliers per bike, edit a bike's price and record, edit or void payments to suppliers. The owner can always do this.",
+  },
   MANAGE_CHEQUES: {
     group: "Payments & Cheques",
     label: "Manage cheques",

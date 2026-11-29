@@ -13,6 +13,7 @@ import { Plus, Trash2 } from "lucide-react"
 
 interface CreateGRNFormProps {
   branches: Array<{ id: string; name: string }>
+  suppliers?: Array<{ id: string; name: string }>
   models: Array<{ id: string; label: string }>
   colors: readonly string[]
 }
@@ -29,7 +30,7 @@ function createEmptyBike(modelId: string): GRNBikeInput {
   }
 }
 
-export function CreateGRNForm({ branches, models, colors }: CreateGRNFormProps) {
+export function CreateGRNForm({ branches, suppliers = [], models, colors }: CreateGRNFormProps) {
   const router = useRouter()
   const [isSubmitting, startTransition] = React.useTransition()
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
@@ -37,6 +38,7 @@ export function CreateGRNForm({ branches, models, colors }: CreateGRNFormProps) 
     defaultValues: {
       date: new Date().toISOString().slice(0, 10),
       branchId: branches[0]?.id || "",
+      supplierId: "",
       transportRefNumber: "",
       orderNumber: "",
       transportCost: undefined,
@@ -58,6 +60,7 @@ export function CreateGRNForm({ branches, models, colors }: CreateGRNFormProps) 
       reset({
         date: new Date().toISOString().slice(0, 10),
         branchId: branches[0]?.id || "",
+        supplierId: "",
         transportRefNumber: "",
         orderNumber: "",
         transportCost: undefined,
@@ -107,6 +110,19 @@ export function CreateGRNForm({ branches, models, colors }: CreateGRNFormProps) 
             </select>
             {errors.branchId && <p className="text-xs text-destructive">{errors.branchId.message}</p>}
           </div>
+          {suppliers.length > 0 && (
+            <div className="space-y-1.5">
+              <Label htmlFor="grn-supplier">Supplier</Label>
+              <select
+                id="grn-supplier"
+                {...register("supplierId")}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              >
+                <option value="">Not set yet</option>
+                {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+              </select>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="grn-transport-ref">Transport reference number</Label>
             <Input id="grn-transport-ref" maxLength={120} {...register("transportRefNumber")} />

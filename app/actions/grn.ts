@@ -9,6 +9,7 @@ import { branchFilter, hasAnyPermission, hasPermission, type Permission } from "
 import { redactKeys } from "@/lib/redact"
 import { generateNextGRNNumber, lockGRNNumberSequence } from "@/lib/grn-number"
 import { prisma } from "@/lib/prisma"
+import { ensureBikePayables } from "@/lib/supplier-bike-payments-server"
 
 const GRN_BIKE_COLORS = [
   "Pangong Blue",
@@ -33,6 +34,8 @@ export interface CreateGRNInput {
   transportRefNumber?: string
   orderNumber?: string
   transportCost?: number
+  /** Supplier the bikes came from (optional; payments to suppliers are tracked per bike against it). */
+  supplierId?: string
   bikes: GRNBikeInput[]
 }
 
@@ -54,7 +57,11 @@ export async function getGRNFormOptions() {
   try {
     const { organizationId, user } = await requireOrgUser()
     const own = branchFilter(user).branchId
-    const [branches, models] = await Promise.all([
+    const canPickSupplier = hasAnyPermission(user, ["MANAGE_SUPPLIERS", "RECORD_PAYMENTS", "MANAGE_SUPPLIER_PAYMENTS"])
+    const [suppliers, branches, models] = await Promise.all([
+      canPickSupplier
+        ? prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } })
+        : Promise.resolve([] as Array<{ id: string; name: string }>),
       prisma.branch.findMany({
         where: { organizationId, ...(own ? { id: own } : {}) },
         select: { id: true, name: true },
@@ -71,6 +78,7 @@ export async function getGRNFormOptions() {
       success: true,
       data: {
         branches,
+        suppliers,
         models: models.map((model) => ({
           id: model.id,
           label: `${model.brand} ${model.modelName}`,
@@ -83,7 +91,7 @@ export async function getGRNFormOptions() {
     return {
       success: false,
       error: error instanceof Error ? error.message : "Failed to load GRN form options.",
-      data: { branches: [], models: [], colors: GRN_BIKE_COLORS },
+      data: { branches: [], suppliers: [], models: [], colors: GRN_BIKE_COLORS },
     }
   }
 }
@@ -118,6 +126,12 @@ export async function createGRN(input: CreateGRNInput) {
       select: { id: true },
     })
     if (!branch) throw new Error("Select a valid showroom branch.")
+
+    const supplierId = input.supplierId?.trim() || null
+    if (supplierId) {
+      const supplier = await prisma.supplier.findFirst({ where: { id: supplierId, organizationId }, select: { id: true } })
+      if (!supplier) throw new Error("Select a valid supplier.")
+    }
 
     const modelIds = new Set(input.bikes.map((bike) => bike.vehicleModelId))
     if (modelIds.has("")) throw new Error("Select a model for each bike.")
@@ -187,6 +201,7 @@ export async function createGRN(input: CreateGRNInput) {
         data: {
           organizationId,
           branchId: branch.id,
+          supplierId,
           grnNumber,
           date,
           receivedDate: date,
@@ -221,6 +236,9 @@ export async function createGRN(input: CreateGRNInput) {
       await tx.gRNItem.createMany({
         data: vehicleRows.map((vehicle) => ({ grnId: createdGRN.id, vehicleId: vehicle.id, unitPrice: 0 })),
       })
+
+      // One supplier payable per bike (unit price = the GRN line cost, RMV = the default supplier RMV charge).
+      await ensureBikePayables(tx, organizationId)
 
       await recordAudit(tx, actor, {
         action: "GRN_CREATED",
