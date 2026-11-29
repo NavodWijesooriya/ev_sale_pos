@@ -264,6 +264,17 @@ export async function createNewSale(
       const finalCommissionAmt = financeCommissionApplies
         ? (data.commissionAmount ?? data.financeCommission ?? autoFinanceCommission)
         : 0
+      // Was the finance commission typed in by hand? Decided here from the basis and rate (never trusted from the client):
+      // an amount that differs from what the basis gives is a manual override. It is then never recalculated automatically
+      // (e.g. when a Delivery Order changes the finance amount), see lib/do-commission.ts.
+      const commissionAmountGiven = data.commissionAmount != null || data.financeCommission != null
+      const commissionFromBasis =
+        commBasis === "VEHICLE_PRICE"
+          ? Math.round(((subtotal + warrantyCharge) * commRate) / 100)
+          : commBasis === "FIXED"
+            ? Math.round(commRate)
+            : Math.round((financeAmt * commRate) / 100)
+      const financeCommissionManual = financeCommissionApplies && commissionAmountGiven && Math.abs(finalCommissionAmt - commissionFromBasis) > 0.5
       // Insurance commission is computed here, never taken from the client:
       // Rs. 2,000 for Full Insurance on a cash sale, otherwise 0.
       const insuranceType = data.insuranceType
@@ -309,6 +320,7 @@ export async function createNewSale(
           insuranceOfficeName: effectiveInsuranceCompanyId && insuranceOffice ? insuranceOffice.name : null,
           advanceDeducted: advanceAmount,
           financeCommission: isFinance ? finalCommissionAmt : null,
+          financeCommissionManual,
           insuranceCommission: insuranceCommissionAmt,
           commissionRecipientId,
           items: {

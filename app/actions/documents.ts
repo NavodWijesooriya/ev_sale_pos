@@ -432,8 +432,7 @@ export async function recordDeliveryOrder(input: DeliveryOrderInput): Promise<Re
             commissionRate: sale.commissionRate,
             commissionAmount: sale.commissionAmount,
             financeCommission: sale.financeCommission,
-            currentFinanceAmount: sale.financeAmount,
-            originalFinanceAmount: originalFinance,
+            financeCommissionManual: sale.financeCommissionManual,
           },
           plan.financeAmount,
         )

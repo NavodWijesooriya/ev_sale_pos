@@ -24,9 +24,8 @@ export interface CommissionSaleFacts {
   commissionRate: number
   commissionAmount: number
   financeCommission: number | null
-  /** The finance amount before this change, and the one the sale was originally made with. */
-  currentFinanceAmount: number
-  originalFinanceAmount: number
+  /** Sale.financeCommissionManual: typed in by hand, so never recalculated automatically. */
+  financeCommissionManual: boolean
 }
 
 export interface CommissionImpact {
@@ -69,7 +68,7 @@ export async function evaluateCommissionImpact(client: Client, sale: CommissionS
           basis: sale.commissionBasis,
           rate: sale.commissionRate,
           currentAmount: current,
-          financeAmountsInUse: [sale.originalFinanceAmount, sale.currentFinanceAmount],
+          manual: sale.financeCommissionManual,
           newFinanceAmount,
           settled,
         })
@@ -110,7 +109,7 @@ export async function applyCommissionFollowsDo(tx: Prisma.TransactionClient, act
 
   if (impact.dealer.action === "RECALCULATE") {
     const { current, next } = impact.dealer
-    await tx.sale.update({ where: { id: sale.id }, data: { commissionAmount: next, financeCommission: next } })
+    await tx.sale.update({ where: { id: sale.id }, data: { commissionAmount: next, financeCommission: next, financeCommissionManual: false } })
     await tx.financeDetail.updateMany({ where: { saleId: sale.id }, data: { dealerCommission: next } })
     // A not-yet-settled settlement row keeps the live amount.
     await tx.commissionSettlement.updateMany({ where: { saleId: sale.id, type: "FINANCE", status: "PENDING" }, data: { amount: next } })

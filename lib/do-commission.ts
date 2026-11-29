@@ -30,8 +30,8 @@ export interface DealerCommissionInput {
   rate: number
   /** The amount stored on the sale. */
   currentAmount: number
-  /** Finance amounts the stored commission may have been worked out from (the original and the current effective one). */
-  financeAmountsInUse: number[]
+  /** Sale.financeCommissionManual: the amount was typed in by hand (an exact flag, set when the sale was made). */
+  manual: boolean
   /** The effective finance amount after the change (what the commission should follow). */
   newFinanceAmount: number
   /** The finance commission has already been received / settled. */
@@ -40,17 +40,12 @@ export interface DealerCommissionInput {
 
 export const percentOf = (base: number, rate: number) => Math.round((base * rate) / 100)
 
-/** True when the stored amount is not what the rate gives for any finance amount in use (someone typed it in). */
-export function isManuallyOverridden(input: Pick<DealerCommissionInput, "rate" | "currentAmount" | "financeAmountsInUse">): boolean {
-  return !input.financeAmountsInUse.some((amount) => Math.abs(percentOf(amount, input.rate) - input.currentAmount) <= 1)
-}
-
 export function decideDealerCommission(input: DealerCommissionInput): DealerCommissionDecision {
   if (input.basis !== "FINANCE_AMOUNT") return { action: "NO_CHANGE", reason: "BASIS", current: input.currentAmount }
   const next = percentOf(input.newFinanceAmount, input.rate)
   if (Math.abs(next - input.currentAmount) <= 0.5) return { action: "NO_CHANGE", reason: "SAME", current: input.currentAmount }
   if (input.settled) return { action: "WARN_SETTLED", current: input.currentAmount, next }
-  if (isManuallyOverridden(input)) return { action: "WARN_OVERRIDDEN", current: input.currentAmount, next }
+  if (input.manual) return { action: "WARN_OVERRIDDEN", current: input.currentAmount, next }
   return { action: "RECALCULATE", current: input.currentAmount, next }
 }
 

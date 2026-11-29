@@ -610,45 +610,47 @@ model Sale {
   userId         String
   soldBy         User         @relation("SoldBy", fields: [userId], references: [id])
 
-  saleDate              DateTime               @default(now())
-  invoiceNumber         String                 @unique
-  vehicleId             String
-  vehicle               Vehicle                @relation("SaleVehicle", fields: [vehicleId], references: [id])
-  advancePaymentId      String?                @unique
-  advancePayment        AdvancePayment?        @relation(fields: [advancePaymentId], references: [id])
-  financeCompanyId      String?
-  financeCompany        FinanceCompany?        @relation("SaleFinanceCompany", fields: [financeCompanyId], references: [id], onDelete: SetNull)
-  insuranceCompanyId    String?
-  insuranceCompany      InsuranceCompany?      @relation("SaleInsuranceCompany", fields: [insuranceCompanyId], references: [id], onDelete: SetNull)
-  paymentType           String?                @default("CASH") // CASH or FINANCE
-  financeAmount         Float                  @default(0) // The loan amount provided by the finance company
-  downPayment           Float                  @default(0) // The cash down payment paid by the customer
-  commissionBasis       String                 @default("FINANCE_AMOUNT") // "FINANCE_AMOUNT", "VEHICLE_PRICE", or "FIXED"
-  commissionRate        Float                  @default(0) // percentage or fixed multiplier
-  commissionAmount      Float                  @default(0) // final calculated or manually overridden commission value in LKR
-  totalAmount           Float
-  discount              Float                  @default(0) // අලුතින් එකතු කළ කොටස
-  additionalCharges     Float                  @default(0) // අලුතින් එකතු කළ කොටස
+  saleDate                DateTime               @default(now())
+  invoiceNumber           String                 @unique
+  vehicleId               String
+  vehicle                 Vehicle                @relation("SaleVehicle", fields: [vehicleId], references: [id])
+  advancePaymentId        String?                @unique
+  advancePayment          AdvancePayment?        @relation(fields: [advancePaymentId], references: [id])
+  financeCompanyId        String?
+  financeCompany          FinanceCompany?        @relation("SaleFinanceCompany", fields: [financeCompanyId], references: [id], onDelete: SetNull)
+  insuranceCompanyId      String?
+  insuranceCompany        InsuranceCompany?      @relation("SaleInsuranceCompany", fields: [insuranceCompanyId], references: [id], onDelete: SetNull)
+  paymentType             String?                @default("CASH") // CASH or FINANCE
+  financeAmount           Float                  @default(0) // The loan amount provided by the finance company
+  downPayment             Float                  @default(0) // The cash down payment paid by the customer
+  commissionBasis         String                 @default("FINANCE_AMOUNT") // "FINANCE_AMOUNT", "VEHICLE_PRICE", or "FIXED"
+  commissionRate          Float                  @default(0) // percentage or fixed multiplier
+  commissionAmount        Float                  @default(0) // final calculated or manually overridden commission value in LKR
+  totalAmount             Float
+  discount                Float                  @default(0) // අලුතින් එකතු කළ කොටස
+  additionalCharges       Float                  @default(0) // අලුතින් එකතු කළ කොටස
   // Customer-paid charges added at sale time, saved separately from the bike price (snapshot of the owner settings then).
-  rmvCharge             Float                  @default(0)
-  thirdPartyInsurance   Float                  @default(0)
-  tinNumber             String? // optional customer TIN, printed on the invoice
-  advanceDeducted       Float                  @default(0) // Amount deducted from advance payment at checkout
-  financeCommission     Float?
-  insuranceCommission   Float?
-  insuranceType         InsuranceType          @default(NONE)
-  commissionSettlements CommissionSettlement[]
-  commissionRecipientId String? // Staff member credited with finance commission
-  commissionRecipient   User?                  @relation("CommissionRecipient", fields: [commissionRecipientId], references: [id], onDelete: SetNull)
-  deliveryDate          DateTime? // අලුතින් එකතු කළ කොටස
+  rmvCharge               Float                  @default(0)
+  thirdPartyInsurance     Float                  @default(0)
+  tinNumber               String? // optional customer TIN, printed on the invoice
+  advanceDeducted         Float                  @default(0) // Amount deducted from advance payment at checkout
+  financeCommission       Float?
+  // true when someone typed the finance commission amount by hand (it is then never recalculated automatically)
+  financeCommissionManual Boolean                @default(false)
+  insuranceCommission     Float?
+  insuranceType           InsuranceType          @default(NONE)
+  commissionSettlements   CommissionSettlement[]
+  commissionRecipientId   String? // Staff member credited with finance commission
+  commissionRecipient     User?                  @relation("CommissionRecipient", fields: [commissionRecipientId], references: [id], onDelete: SetNull)
+  deliveryDate            DateTime? // අලුතින් එකතු කළ කොටස
   // Explicit "bike handed over to the customer" record (all sales). A finance sale needs its Delivery Order first.
-  deliveredAt           DateTime?
-  deliveredByName       String?
-  paymentMethod         String?
-  warrantyOption        String?
-  status                String                 @default("Completed") // Completed or CANCELLED (see lib/sale-status.ts)
-  freeItems             String[]               @default([])
-  freeServices          Int                    @default(0)
+  deliveredAt             DateTime?
+  deliveredByName         String?
+  paymentMethod           String?
+  warrantyOption          String?
+  status                  String                 @default("Completed") // Completed or CANCELLED (see lib/sale-status.ts)
+  freeItems               String[]               @default([])
+  freeServices            Int                    @default(0)
 
   items           SaleItem[]
   financeDetail   FinanceDetail?

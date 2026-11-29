@@ -28,6 +28,7 @@ const SALE_SELECT = {
   commissionRate: true,
   commissionAmount: true,
   financeCommission: true,
+  financeCommissionManual: true,
   financeAmount: true,
   originalFinanceAmount: true,
 } as const
@@ -43,6 +44,7 @@ type SaleRow = {
   commissionRate: number
   commissionAmount: number
   financeCommission: number | null
+  financeCommissionManual: boolean
   financeAmount: number
   originalFinanceAmount: number | null
 }
@@ -59,8 +61,7 @@ function factsOf(sale: SaleRow): CommissionSaleFacts {
     commissionRate: sale.commissionRate,
     commissionAmount: sale.commissionAmount,
     financeCommission: sale.financeCommission,
-    currentFinanceAmount: sale.financeAmount,
-    originalFinanceAmount: sale.originalFinanceAmount ?? sale.financeAmount,
+    financeCommissionManual: sale.financeCommissionManual,
   }
 }
 
@@ -162,7 +163,8 @@ export async function recalculateCommissionFromDo(input: { saleId: string }): Pr
       const d = impact?.dealer
       if (d?.action === "WARN_SETTLED") throw new Error("The finance commission is already received, so it cannot be recalculated.")
       if (d?.action !== "WARN_OVERRIDDEN") throw new Error("The finance commission already matches the DO amount.")
-      await tx.sale.update({ where: { id: sale.id }, data: { commissionAmount: d.next, financeCommission: d.next } })
+      // Recalculated from the basis again, so it is no longer a hand-entered amount.
+      await tx.sale.update({ where: { id: sale.id }, data: { commissionAmount: d.next, financeCommission: d.next, financeCommissionManual: false } })
       await tx.financeDetail.updateMany({ where: { saleId: sale.id }, data: { dealerCommission: d.next } })
       await tx.commissionSettlement.updateMany({ where: { saleId: sale.id, type: "FINANCE", status: "PENDING" }, data: { amount: d.next } })
       await recordAudit(tx, { id: owner.id, name: owner.name, organizationId: owner.organizationId, branchId: owner.branchId }, {
