@@ -502,6 +502,9 @@ model GRNItem {
   vehicleId String
   vehicle   Vehicle @relation(fields: [vehicleId], references: [id])
   unitPrice Float
+
+  @@index([vehicleId])
+  @@index([grnId])
 }
 
 // ==========================================
@@ -699,6 +702,8 @@ model Sale {
   @@index([organizationId, insuranceCompanyId])
   @@index([commissionRecipientId])
   @@index([organizationId, status])
+  @@index([vehicleId, status])
+  @@index([organizationId, saleDate])
 }
 
 model FinanceCompany {
@@ -1603,6 +1608,7 @@ model SupplierBikePayment {
   editReason   String?
 
   @@index([organizationId, paymentDate])
-  @@index([payableId])
+  @@index([payableId, status])
+  @@index([organizationId, status, paymentDate])
   @@index([batchId])
 }

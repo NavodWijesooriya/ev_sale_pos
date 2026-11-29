@@ -99,6 +99,12 @@ export async function getSupplierBikeOverview(filters: SupplierBikeFilters): Pro
   return loadSupplierBikeOverview(user, filters ?? {})
 }
 
+/** Every row matching the filters (capped), for the CSV export. */
+export async function getSupplierBikeExportRows(filters: SupplierBikeFilters): Promise<SupplierBikeOverview> {
+  const { user } = await requireSupplierPaymentsUser()
+  return loadSupplierBikeOverview(user, filters ?? {}, { all: true })
+}
+
 // ---------------------------------------------------------------------------------------------
 // Price / RMV per bike
 // ---------------------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { ChevronDown, ChevronRight, Download, HandCoins, LoaderCircle, Pencil, Search, TriangleAlert } from "lucide-react"
-import { getSupplierBikeOverview } from "@/app/actions/supplier-bike-payments"
+import { getSupplierBikeExportRows, getSupplierBikeOverview } from "@/app/actions/supplier-bike-payments"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -29,8 +29,6 @@ import {
   VoidPaymentDialog,
 } from "./supplier-bike-payment-dialogs"
 import { formatDate, formatMoney, nativeSelectClass } from "./shared"
-
-const PAGE_SIZE = 50
 
 const STATUS_STYLE: Record<BikePayStatus, string> = {
   NOT_DUE: "bg-muted text-muted-foreground",
@@ -73,10 +71,12 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
   const [search, setSearch] = React.useState("")
   const [debouncedSearch, setDebouncedSearch] = React.useState("")
   const [loading, setLoading] = React.useState(false)
+  const [exporting, setExporting] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [page, setPage] = React.useState(0)
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set())
-  const [selected, setSelected] = React.useState<Set<string>>(new Set())
+  // Selected bikes are kept (with their row) across pages, so a bulk payment can span pages.
+  const [selected, setSelected] = React.useState<Map<string, SupplierBikeRow>>(new Map())
   const [dialog, setDialog] = React.useState<
     | { kind: "pay"; rows: SupplierBikeRow[] }
     | { kind: "price"; row: SupplierBikeRow }
@@ -91,10 +91,21 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
     return () => clearTimeout(timer)
   }, [search])
 
-  const filters = React.useMemo<SupplierBikeFilters>(
+  const baseFilters = React.useMemo<SupplierBikeFilters>(
     () => ({ status, supplierId: supplierId || undefined, stock, saleFrom, saleTo, grnFrom, grnTo, search: debouncedSearch }),
     [status, supplierId, stock, saleFrom, saleTo, grnFrom, grnTo, debouncedSearch],
   )
+  const filters = React.useMemo<SupplierBikeFilters>(() => ({ ...baseFilters, page }), [baseFilters, page])
+
+  // A changed filter goes back to the first page.
+  const baseKey = JSON.stringify(baseFilters)
+  const lastBaseKey = React.useRef(baseKey)
+  React.useEffect(() => {
+    if (lastBaseKey.current === baseKey) return
+    lastBaseKey.current = baseKey
+    setPage(0)
+    setSelected(new Map())
+  }, [baseKey])
 
   const reload = React.useCallback(async () => {
     setLoading(true)
@@ -115,16 +126,14 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
     const key = JSON.stringify(filters)
     if (key === loadedKey.current) return
     loadedKey.current = key
-    setPage(0)
-    setSelected(new Set())
     void reload()
   }, [filters, reload])
 
   const { rows, summary, supplierTotals } = overview
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
-  const visible = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const pageCount = Math.max(1, Math.ceil(overview.total / overview.pageSize))
+  const visible = rows
   const showCommission = overview.canSeeCommission
-  const selectedRows = rows.filter((r) => selected.has(r.payableId))
+  const selectedRows = Array.from(selected.values())
   const selectedSupplier = new Set(selectedRows.map((r) => r.supplierId))
   const bulkOk = selectedRows.length > 0 && selectedSupplier.size === 1 && selectedRows[0].supplierId !== null && selectedRows.every((r) => r.sale)
 
@@ -135,18 +144,37 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
     return next
   }
 
+  function toggleSelected(row: SupplierBikeRow) {
+    setSelected((prev) => {
+      const next = new Map(prev)
+      if (next.has(row.payableId)) next.delete(row.payableId)
+      else next.set(row.payableId, row)
+      return next
+    })
+  }
+
   function done() {
     setDialog(null)
-    setSelected(new Set())
+    setSelected(new Map())
     void reload()
   }
 
-  function exportCsv() {
+  async function exportCsv() {
+    setExporting(true)
+    let exportRows: SupplierBikeRow[]
+    try {
+      exportRows = (await getSupplierBikeExportRows(baseFilters)).rows
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not export.")
+      return
+    } finally {
+      setExporting(false)
+    }
     const header = [
       "Supplier", "Model", "Chassis no.", "Engine no.", "GRN no.", "GRN date", "Unit price", "RMV charges", "Total value", "Paid", "Balance",
       "DO amount (info)", "DO status", ...(showCommission ? ["Supplier commission (info)"] : []), "Sale", "Invoice no.", "Sale date", "Payment status", "Days since sale",
     ]
-    const body = rows.map((r) => [
+    const body = exportRows.map((r) => [
       r.supplierName ?? "", r.modelName, r.chassisNumber, r.engineNumber ?? "", r.grnNumber, formatDate(r.grnDate),
       r.unitPrice, r.rmvCharge, r.total, r.paid, r.balance,
       r.doAmount, r.doStatus ?? "", ...(showCommission ? [r.commission] : []),
@@ -263,7 +291,7 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">
-              {loading ? <LoaderCircle className="inline size-4 animate-spin" /> : `${rows.length} bike${rows.length === 1 ? "" : "s"}`}
+              {loading ? <LoaderCircle className="inline size-4 animate-spin" /> : `${overview.total} bike${overview.total === 1 ? "" : "s"}`}
               {selectedRows.length > 0 && ` · ${selectedRows.length} selected`}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -272,7 +300,7 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
                   Pay selected ({selectedRows.length})
                 </Button>
               )}
-              <Button size="sm" variant="outline" onClick={exportCsv} disabled={rows.length === 0}>
+              <Button size="sm" variant="outline" onClick={exportCsv} disabled={overview.total === 0 || exporting}>
                 <Download className="size-4" /> Export CSV
               </Button>
             </div>
@@ -322,7 +350,7 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
                             className="size-4"
                             disabled={!canSelect}
                             checked={selected.has(row.payableId)}
-                            onChange={() => setSelected((prev) => toggle(prev, row.payableId))}
+                            onChange={() => toggleSelected(row)}
                           />
                         </TableCell>
                         <TableCell>

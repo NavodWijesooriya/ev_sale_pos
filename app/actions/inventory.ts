@@ -3,8 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/prisma"
 import { getAuthSession } from "@/lib/auth"
-import { ChequeStatus, PaymentMethod, PaymentStatus, VehicleStatus } from "@prisma/client"
-import { generateNextGRNNumber, lockGRNNumberSequence } from "@/lib/grn-number"
+import { VehicleStatus } from "@prisma/client"
 import { recordAudit } from "@/lib/audit"
 import { requireAnyPermission, requirePermission } from "@/lib/authorize"
 import { branchFilter, hasPermission } from "@/lib/permissions"
@@ -507,179 +506,11 @@ export async function getGRNs() {
   }
 }
 
+/**
+ * RETIRED. This older entry point recorded a GRN-level payment. GRNs are created in app/actions/grn.ts, which creates one
+ * payable per bike (suppliers are paid per bike only).
+ */
 export async function createGRN(input: CreateGRNInput) {
-  try {
-    const user = await requirePermission("CREATE_GRN")
-    const organizationId = user.organizationId
-    const ownBranchId = branchFilter(user).branchId
-    if (ownBranchId && input.branchId !== ownBranchId) {
-      throw new Error("You can only receive stock into your assigned branch.")
-    }
-
-    if (!input.supplierId) throw new Error("Supplier selection is required.")
-    if (!input.branchId) throw new Error("Target showroom/branch is required.")
-    if (!input.items || input.items.length === 0) {
-      throw new Error("At least one vehicle must be included in the GRN.")
-    }
-    if (input.items.length > 99) {
-      throw new Error("A GRN cannot contain more than 99 vehicles.")
-    }
-    if (input.paymentMethod !== PaymentMethod.Cash && input.paymentMethod !== PaymentMethod.CHEQUE) {
-      throw new Error("Select Cash or Cheque as the payment method.")
-    }
-
-    // Validate supplier ownership
-    const supplier = await prisma.supplier.findFirst({
-      where: { id: input.supplierId, organizationId },
-    })
-    if (!supplier) throw new Error("Invalid supplier selected.")
-
-    // Validate branch ownership
-    const branch = await prisma.branch.findFirst({
-      where: { id: input.branchId, organizationId },
-    })
-    if (!branch) throw new Error("Invalid branch selected.")
-
-    // Validate chassis uniqueness in items
-    const chassisSet = new Set<string>()
-    for (const item of input.items) {
-      const chassis = item.chassisNumber?.trim().toUpperCase()
-      if (!chassis) throw new Error("Chassis number cannot be empty.")
-      if (chassisSet.has(chassis)) {
-        throw new Error(`Duplicate chassis number "${chassis}" in this GRN.`)
-      }
-      chassisSet.add(chassis)
-
-      if (typeof item.purchasePrice !== "number" || !Number.isFinite(item.purchasePrice) || item.purchasePrice <= 0) {
-        throw new Error(`Purchase price for chassis "${chassis}" must be greater than 0.`)
-      }
-    }
-
-    // Check if any chassis number is already registered in the database
-    const existingVehicles = await prisma.vehicle.findMany({
-      where: {
-        chassisNumber: { in: Array.from(chassisSet) },
-      },
-      select: { chassisNumber: true },
-    })
-
-    if (existingVehicles.length > 0) {
-      const duplicates = existingVehicles.map((v) => v.chassisNumber).join(", ")
-      throw new Error(`Chassis number(s) already exist in database: ${duplicates}`)
-    }
-
-    // Calculate total amount
-    const itemTotal = input.items.reduce((sum, item) => sum + item.purchasePrice, 0)
-    const totalAmount =
-      typeof input.totalAmount === "number" && Number.isFinite(input.totalAmount) && input.totalAmount > 0
-        ? input.totalAmount
-        : itemTotal
-    if (!Number.isFinite(input.paymentAmount) || input.paymentAmount <= 0) {
-      throw new Error("Payment amount must be greater than zero.")
-    }
-    if (input.paymentAmount > totalAmount) {
-      throw new Error("Payment amount cannot exceed the GRN total.")
-    }
-
-    let dueDate: Date | null = null
-    let chequeNumber: string | null = null
-    let bankName: string | null = null
-    if (input.paymentMethod === PaymentMethod.CHEQUE) {
-      chequeNumber = input.chequeNumber?.trim() || null
-      bankName = input.bankName?.trim() || null
-      if (!chequeNumber) throw new Error("Cheque number is required for cheque payments.")
-      if (!bankName) throw new Error("Bank name is required for cheque payments.")
-      if (!input.dueDate || !/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
-        throw new Error("A valid cheque due date is required.")
-      }
-      dueDate = new Date(`${input.dueDate}T00:00:00.000Z`)
-      if (Number.isNaN(dueDate.getTime()) || dueDate.toISOString().slice(0, 10) !== input.dueDate) {
-        throw new Error("A valid cheque due date is required.")
-      }
-    }
-
-    const paymentStatus =
-      input.paymentMethod === PaymentMethod.CHEQUE
-        ? PaymentStatus.Pending
-        : input.paymentAmount >= totalAmount
-          ? PaymentStatus.Paid
-          : PaymentStatus.PartiallyPaid
-
-    // Generate readable GRN sequence number
-    // Run atomic Prisma Transaction
-    const grnRecord = await prisma.$transaction(async (tx) => {
-      await lockGRNNumberSequence(tx, organizationId)
-      const grnNumber = await generateNextGRNNumber(tx, organizationId)
-
-      // a) Create the GRN record
-      const grn = await tx.gRN.create({
-        data: {
-          organizationId,
-          branchId: input.branchId,
-          supplierId: input.supplierId,
-          grnNumber,
-          totalAmount,
-          receivedDate: new Date(),
-        },
-      })
-
-      await tx.payment.create({
-        data: {
-          grnId: grn.id,
-          amount: input.paymentAmount,
-          paymentMethod: input.paymentMethod,
-          chequeNumber,
-          bankName,
-          dueDate,
-          chequeStatus: input.paymentMethod === PaymentMethod.CHEQUE ? ChequeStatus.PENDING : null,
-          status: paymentStatus,
-        },
-      })
-
-      // b) Create Vehicles & GRNItems
-      for (const item of input.items) {
-        const vehicle = await tx.vehicle.create({
-          data: {
-            organizationId,
-            branchId: input.branchId,
-            grnId: grn.id,
-            vehicleModelId: item.vehicleModelId,
-            chassisNumber: item.chassisNumber.trim().toUpperCase(),
-            motorNumber: item.motorNumber?.trim() || null,
-            batterySerialNumber: item.batterySerialNumber?.trim() || null,
-            warrantyPeriod: item.warrantyPeriod?.trim() || "3 Years",
-            color: item.color?.trim() || "Standard",
-            purchasePrice: item.purchasePrice,
-            status: VehicleStatus.AVAILABLE,
-          },
-        })
-
-        // c) Create GRNItem linking GRN and Vehicle
-        await tx.gRNItem.create({
-          data: {
-            grnId: grn.id,
-            vehicleId: vehicle.id,
-            unitPrice: item.purchasePrice,
-          },
-        })
-      }
-
-      return grn
-    })
-
-    revalidatePath("/dashboard/grn/create")
-    revalidatePath("/dashboard/grn/report")
-    revalidatePath("/dashboard/grn/stock")
-    revalidatePath("/dashboard")
-    revalidatePath("/site/[domain]", "page")
-
-    return {
-      success: true,
-      message: `GRN "${grnRecord.grnNumber}" created with ${input.items.length} vehicles added to stock!`,
-      data: grnRecord,
-    }
-  } catch (error) {
-    console.error("createGRN error:", error)
-    return { success: false, message: (error as Error).message }
-  }
+  void input
+  return { success: false as const, message: "This GRN entry point is retired. Use Create GRN.", data: undefined }
 }

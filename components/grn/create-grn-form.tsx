@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { useFieldArray, useForm } from "react-hook-form"
+import { useFieldArray, useForm, useWatch } from "react-hook-form"
 import { toast } from "sonner"
 import { createGRN, type CreateGRNInput, type GRNBikeInput } from "@/app/actions/grn"
 import { Button } from "@/components/ui/button"
@@ -13,7 +13,9 @@ import { Plus, Trash2 } from "lucide-react"
 
 interface CreateGRNFormProps {
   branches: Array<{ id: string; name: string }>
-  suppliers?: Array<{ id: string; name: string }>
+  suppliers: Array<{ id: string; name: string }>
+  /** Default supplier RMV charge per bike (Settings), added to every bike's payable. */
+  defaultRmvCharge: number
   models: Array<{ id: string; label: string }>
   colors: readonly string[]
 }
@@ -27,14 +29,15 @@ function createEmptyBike(modelId: string): GRNBikeInput {
     vehicleModelId: modelId,
     year: undefined,
     color: "",
+    unitCostPrice: undefined as unknown as number,
   }
 }
 
-export function CreateGRNForm({ branches, suppliers = [], models, colors }: CreateGRNFormProps) {
+export function CreateGRNForm({ branches, suppliers, defaultRmvCharge, models, colors }: CreateGRNFormProps) {
   const router = useRouter()
   const [isSubmitting, startTransition] = React.useTransition()
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
-  const { register, control, handleSubmit, reset, formState: { errors } } = useForm<CreateGRNInput>({
+  const { register, control, handleSubmit, reset, setValue, formState: { errors } } = useForm<CreateGRNInput>({
     defaultValues: {
       date: new Date().toISOString().slice(0, 10),
       branchId: branches[0]?.id || "",
@@ -46,6 +49,20 @@ export function CreateGRNForm({ branches, suppliers = [], models, colors }: Crea
     },
   })
   const { fields, append, remove } = useFieldArray({ control, name: "bikes" })
+  const watchedBikes = useWatch({ control, name: "bikes" })
+  const [samePrice, setSamePrice] = React.useState("")
+
+  const costs = (watchedBikes ?? []).map((bike) => Number(bike?.unitCostPrice) || 0)
+  const units = costs.length
+  const costTotal = costs.reduce((sum, cost) => sum + cost, 0)
+  const rmvTotal = units * defaultRmvCharge
+  const money = (n: number) => `Rs. ${new Intl.NumberFormat("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)}`
+
+  function applySamePrice() {
+    const price = Number(samePrice)
+    if (!Number.isFinite(price) || price <= 0) return
+    fields.forEach((_, index) => setValue(`bikes.${index}.unitCostPrice`, price, { shouldDirty: true }))
+  }
 
   function submitForm(values: CreateGRNInput) {
     setErrorMessage(null)
@@ -110,19 +127,20 @@ export function CreateGRNForm({ branches, suppliers = [], models, colors }: Crea
             </select>
             {errors.branchId && <p className="text-xs text-destructive">{errors.branchId.message}</p>}
           </div>
-          {suppliers.length > 0 && (
-            <div className="space-y-1.5">
-              <Label htmlFor="grn-supplier">Supplier</Label>
-              <select
-                id="grn-supplier"
-                {...register("supplierId")}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-              >
-                <option value="">Not set yet</option>
-                {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
-              </select>
-            </div>
-          )}
+          <div className="space-y-1.5">
+            <Label htmlFor="grn-supplier">Supplier *</Label>
+            <select
+              id="grn-supplier"
+              required
+              {...register("supplierId", { required: "Select the supplier." })}
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            >
+              <option value="">Select a supplier</option>
+              {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+            </select>
+            {suppliers.length === 0 && <p className="text-xs text-destructive">Add a supplier first (Supplier Management → Suppliers).</p>}
+            {errors.supplierId && <p className="text-xs text-destructive">{errors.supplierId.message}</p>}
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor="grn-transport-ref">Transport reference number</Label>
             <Input id="grn-transport-ref" maxLength={120} {...register("transportRefNumber")} />
@@ -164,6 +182,15 @@ export function CreateGRNForm({ branches, suppliers = [], models, colors }: Crea
           </Button>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed p-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="grn-same-price">Same unit cost price for all bikes (Rs.)</Label>
+              <Input id="grn-same-price" type="number" min="0.01" step="0.01" className="w-56" value={samePrice} onChange={(e) => setSamePrice(e.target.value)} />
+            </div>
+            <Button type="button" variant="outline" onClick={applySamePrice} disabled={!(Number(samePrice) > 0)}>
+              Apply to all {units} bike{units === 1 ? "" : "s"}
+            </Button>
+          </div>
           {fields.map((field, index) => (
             <div key={field.id} className="rounded-xl border border-border/70 bg-muted/20 p-4 sm:p-5">
               <div className="mb-4 flex items-center justify-between">
@@ -221,6 +248,20 @@ export function CreateGRNForm({ branches, suppliers = [], models, colors }: Crea
                   </select>
                 </div>
                 <div className="space-y-1.5">
+                  <Label htmlFor={`bike-${index}-cost`}>Unit cost price (Rs.) *</Label>
+                  <Input
+                    id={`bike-${index}-cost`}
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    required
+                    {...register(`bikes.${index}.unitCostPrice`, {
+                      required: "Enter the unit cost price.",
+                      setValueAs: (value: string) => value === "" ? undefined : Number(value),
+                    })}
+                  />
+                </div>
+                <div className="space-y-1.5">
                   <Label htmlFor={`bike-${index}-year`}>Year</Label>
                   <Input
                     id={`bike-${index}-year`}
@@ -248,6 +289,19 @@ export function CreateGRNForm({ branches, suppliers = [], models, colors }: Crea
               </div>
             </div>
           ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>GRN summary</CardTitle>
+          <CardDescription>What will be owed to the supplier once the bikes are sold.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-1 text-sm sm:max-w-md">
+          <div className="flex justify-between"><span>Units</span><span data-testid="grn-units">{units}</span></div>
+          <div className="flex justify-between"><span>Cost of bikes</span><span>{money(costTotal)}</span></div>
+          <div className="flex justify-between"><span>RMV charges ({money(defaultRmvCharge)} × {units})</span><span>{money(rmvTotal)}</span></div>
+          <div className="flex justify-between border-t pt-1 font-semibold"><span>Total payable to supplier</span><span data-testid="grn-total-payable">{money(costTotal + rmvTotal)}</span></div>
         </CardContent>
       </Card>
 

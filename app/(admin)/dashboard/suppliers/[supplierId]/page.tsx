@@ -55,13 +55,6 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
           <p><span className="text-muted-foreground">Contact person:</span> {supplier.contactPerson ?? "-"}</p>
           <p><span className="text-muted-foreground">Phone:</span> {supplier.phone ?? "-"}</p>
           <p><span className="text-muted-foreground">Email:</span> {supplier.email ?? "-"}</p>
-          {hasAnyPermission(user, ["MANAGE_SUPPLIERS", "RECORD_PAYMENTS"]) && (
-            <p className="pt-2">
-              <Link className="text-primary underline" href={`/dashboard/suppliers/reports?supplierId=${supplier.id}`}>
-                Open the GRN ledger for this supplier
-              </Link>
-            </p>
-          )}
         </TabsContent>
       </Tabs>
     </div>

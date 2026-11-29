@@ -126,25 +126,13 @@ export const navigationItems: NavItem[] = [
     title: "Supplier Management",
     href: "/dashboard/suppliers",
     icon: HandCoins,
-    anyPermission: ["MANAGE_SUPPLIERS", "RECORD_PAYMENTS", "MANAGE_CHEQUES", "MANAGE_SUPPLIER_PAYMENTS"],
+    anyPermission: ["MANAGE_SUPPLIERS", "MANAGE_SUPPLIER_PAYMENTS"],
     children: [
       { title: "Suppliers", href: "/dashboard/suppliers/list", anyPermission: ["MANAGE_SUPPLIERS"] },
       // Per bike: pay the supplier after the bike is sold.
       { title: "Supplier Payments", href: "/dashboard/suppliers/bike-payments", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
-      // The older GRN-level payables and advances.
-      {
-        title: "GRN Payables",
-        href: "/dashboard/suppliers/payments",
-        anyPermission: ["MANAGE_SUPPLIERS", "RECORD_PAYMENTS"],
-      },
-      { title: "Cheque Management", href: "/dashboard/suppliers/cheques", anyPermission: ["MANAGE_CHEQUES"] },
       // Dealership income: owner only (the page and server actions enforce it too).
       { title: "Supplier Commission", href: "/dashboard/suppliers/commission", ownerOnly: true },
-      {
-        title: "Ledger & Reports",
-        href: "/dashboard/suppliers/reports",
-        anyPermission: ["MANAGE_SUPPLIERS", "RECORD_PAYMENTS"],
-      },
     ],
   },
   {

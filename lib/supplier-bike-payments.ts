@@ -132,6 +132,8 @@ export interface SupplierBikeFilters {
   grnFrom?: string
   grnTo?: string
   search?: string
+  /** 0-based page of 50 rows. */
+  page?: number
 }
 
 export interface SupplierBikeSummary {
@@ -161,5 +163,8 @@ export interface SupplierBikeOverview {
   defaultRmvCharge: number
   canSeeCommission: boolean
   canSeeDoAmount: boolean
+  /** Rows matching the filters (all pages). */
   total: number
+  page: number
+  pageSize: number
 }

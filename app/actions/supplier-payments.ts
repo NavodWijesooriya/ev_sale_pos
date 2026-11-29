@@ -50,6 +50,14 @@ function failure(label: string, error: unknown): { success: false; message: stri
   return { success: false, message: error instanceof Error ? error.message : "Something went wrong." }
 }
 
+/**
+ * RETIRED: the dealership pays suppliers per bike now (app/actions/supplier-bike-payments.ts). The GRN-level tables
+ * and this code stay for old test data only, and nothing here may record money any more.
+ */
+function retired(): void {
+  throw new Error("GRN-level supplier payments are retired. Pay suppliers per bike on the Supplier Payments page.")
+}
+
 function parseDate(value: string) {
   return new Date(`${value}T00:00:00.000Z`)
 }
@@ -136,6 +144,7 @@ function revalidateSupplierPages() {
  */
 export async function setGrnPayable(input: SetGrnPayableInput): Promise<ActionResult> {
   try {
+    retired()
     const { organizationId, user, actor } = await requireOrganizationUser(["MANAGE_SUPPLIERS"])
     const data = setGrnPayableSchema.parse(input)
 
@@ -186,6 +195,7 @@ export async function recordSupplierPayment(
   input: RecordSupplierPaymentInput,
 ): Promise<ActionResult<{ paymentId: string; paymentNumber: string; advanceAmount: number }>> {
   try {
+    retired()
     const { organizationId, userId, user, actor } = await requireOrganizationUser(["RECORD_PAYMENTS"])
     const data = recordSupplierPaymentSchema.parse(input)
     // Paying by cheque also creates a cheque, which needs the cheque permission.
@@ -300,6 +310,7 @@ export async function recordSupplierAdvance(
 /** Applies the supplier's advance balance (oldest first) to the chosen GRNs. */
 export async function allocateAdvanceToGrns(input: AllocateAdvanceInput): Promise<ActionResult> {
   try {
+    retired()
     const { organizationId, user, actor } = await requireOrganizationUser(["RECORD_PAYMENTS"])
     const data = allocateAdvanceSchema.parse(input)
     const allocations = data.allocations.map((a) => ({ grnId: a.grnId, amount: round2(a.amount) }))
@@ -413,6 +424,7 @@ async function transitionCheque(
   to: "PRESENTED" | "CLEARED" | "BOUNCED" | "CANCELLED",
   opts: { note?: string; clearedAt?: Date } = {},
 ) {
+  retired()
   const { organizationId, userId, actor } = await requireOrganizationUser(["MANAGE_CHEQUES"])
 
   await prisma.$transaction(async (tx) => {
