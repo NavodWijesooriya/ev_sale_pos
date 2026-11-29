@@ -57,6 +57,8 @@ import { CancelSaleButton } from "@/components/sales/cancel-sale-dialog"
 import { CancelledBadge } from "@/components/sales/cancelled-badge"
 import { SaleDocumentsCard } from "@/components/documents/sale-documents-card"
 import type { SaleDocuments } from "@/app/actions/documents"
+import { CommissionSyncWarningBanner } from "@/components/sales/commission-sync-warning"
+import type { CommissionSyncWarning } from "@/app/actions/do-commission"
 import { AdditionalDownPaymentCard, type AdditionalDownPaymentData } from "@/components/sales/additional-down-payment-card"
 import { cancelTypeLabel, refundMethodLabel } from "@/lib/sale-status"
 import { formatLKR } from "@/lib/currency"
@@ -70,6 +72,8 @@ interface SaleOverviewProps {
   additionalDownPayment?: AdditionalDownPaymentData | null
   /** May record the customer's payment of it. */
   canRecordDownPayment?: boolean
+  /** Owner only: the finance commission did not follow a lower DO (hand-entered or already received). */
+  commissionWarning?: CommissionSyncWarning | null
   sale: {
     id: string
     invoiceNumber?: string
@@ -164,7 +168,7 @@ interface SaleOverviewProps {
   }
 }
 
-export function SaleOverview({ sale, canCancel = false, documents = null, additionalDownPayment = null, canRecordDownPayment = false }: SaleOverviewProps) {
+export function SaleOverview({ sale, canCancel = false, documents = null, additionalDownPayment = null, canRecordDownPayment = false, commissionWarning = null }: SaleOverviewProps) {
   const isCancelled = sale.status === "CANCELLED"
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -551,6 +555,12 @@ export function SaleOverview({ sale, canCancel = false, documents = null, additi
                 <FinanceReceivableSummary detail={sale.financeDetail} />
               </CardContent>
             </Card>
+          </div>
+        )}
+
+        {commissionWarning && (
+          <div className="lg:col-span-7">
+            <CommissionSyncWarningBanner warning={commissionWarning} />
           </div>
         )}
 

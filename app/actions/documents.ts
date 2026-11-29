@@ -42,6 +42,7 @@ import {
 } from "@/lib/storage"
 import { DO_SCAN_TYPE, validateUpload } from "@/lib/upload-rules"
 import { downPaymentBalance, planDoSplit, requiredDownPayment } from "@/lib/do-split"
+import { applyCommissionFollowsDo } from "@/lib/do-commission-server"
 import { EPSILON, deriveFinanceStatus, round2 } from "@/lib/finance-receivables"
 import { prisma } from "@/lib/prisma"
 import { activeSale } from "@/lib/sale-status"
@@ -299,6 +300,7 @@ export async function recordDeliveryOrder(input: DeliveryOrderInput): Promise<Re
     const expiry = data.expiryDate ? parseDay(data.expiryDate, "expiry date", true) : null
     if (expiry && expiry < doDate) return { success: false, error: "The expiry date cannot be before the DO date." }
 
+    let commissionNotes: string[] = []
     await prisma.$transaction(async (tx) => {
       const sale = await loadSale(tx, user, data.saleId)
       if (sale.paymentType !== "FINANCE") throw new Error("Delivery Orders apply to finance sales only.")
@@ -413,6 +415,30 @@ export async function recordDeliveryOrder(input: DeliveryOrderInput): Promise<Re
               ...fields,
             },
           })
+      // Commissions follow the finance amount the finance company owes (rules in lib/do-commission.ts). Done BEFORE the sale
+      // is updated so the "amounts the stored commission may have been worked out from" are the old ones.
+      if (Math.abs(plan.financeAmount - sale.financeAmount) > 0.005) {
+        const applied = await applyCommissionFollowsDo(
+          tx,
+          actorOf(user),
+          {
+            id: sale.id,
+            organizationId: user.organizationId,
+            branchId: sale.branchId,
+            invoiceNumber: sale.invoiceNumber,
+            paymentType: sale.paymentType,
+            saleDate: sale.saleDate,
+            commissionBasis: sale.commissionBasis,
+            commissionRate: sale.commissionRate,
+            commissionAmount: sale.commissionAmount,
+            financeCommission: sale.financeCommission,
+            currentFinanceAmount: sale.financeAmount,
+            originalFinanceAmount: originalFinance,
+          },
+          plan.financeAmount,
+        )
+        commissionNotes = applied.notes
+      }
       if (splitChanged) {
         await tx.sale.update({
           where: { id: sale.id },
@@ -449,7 +475,7 @@ export async function recordDeliveryOrder(input: DeliveryOrderInput): Promise<Re
       })
     })
     revalidateDocs(data.saleId)
-    return { success: true, message: "Delivery Order saved." }
+    return { success: true, message: commissionNotes.length ? `Delivery Order saved. ${commissionNotes.join(" ")}` : "Delivery Order saved." }
   } catch (error) {
     if (error instanceof DuplicateDoNumberError) return { success: false, error: error.message, duplicate: true }
     if (error instanceof HigherDoAmountError) return { success: false, error: error.message, needsOwnerConfirm: true }

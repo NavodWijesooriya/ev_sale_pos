@@ -7,6 +7,7 @@ export type AuditAction =
   | "SALE_CREATED"
   | "SALE_CANCELLED"
   | "DELIVERY_ORDER_RECORDED"
+  | "DO_COMMISSION_RECALCULATED"
   | "DOWN_PAYMENT_RECEIVED"
   | "DO_RECEIPT_OVERRIDDEN"
   | "DELIVERY_ORDER_SCAN_CHANGED"
@@ -74,6 +75,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   SALE_CREATED: "Sale created",
   SALE_CANCELLED: "Sale cancelled",
   DELIVERY_ORDER_RECORDED: "Delivery Order recorded / updated",
+  DO_COMMISSION_RECALCULATED: "Commission recalculated (DO amount changed)",
   DOWN_PAYMENT_RECEIVED: "Additional down payment received",
   DO_RECEIPT_OVERRIDDEN: "Finance receipt allowed without a DO (override)",
   DELIVERY_ORDER_SCAN_CHANGED: "Delivery Order scan uploaded / replaced / removed",

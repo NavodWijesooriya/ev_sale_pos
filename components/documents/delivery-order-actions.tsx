@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { CLAIM_CHECKLIST, emptyChecklist, type ClaimChecklist } from "@/lib/documents"
 import { planDoSplit, requiredDownPayment } from "@/lib/do-split"
+import { previewDoCommission, type CommissionPreviewLine } from "@/app/actions/do-commission"
 import { formatLKR } from "@/lib/currency"
 
 const today = () => new Date().toLocaleDateString("en-CA")
@@ -44,6 +45,8 @@ export function DeliveryOrderActions({
   const [error, setError] = React.useState<string | null>(null)
   const [duplicateWarning, setDuplicateWarning] = React.useState<string | null>(null)
   const [higherWarning, setHigherWarning] = React.useState<string | null>(null)
+  /** Owner only: what the typed DO amount would do to the commissions (null for everyone else). */
+  const [commissionLines, setCommissionLines] = React.useState<CommissionPreviewLine[] | null>(null)
 
   // Form state (re-seeded whenever a dialog opens)
   const [doNumber, setDoNumber] = React.useState("")
@@ -108,6 +111,28 @@ export function DeliveryOrderActions({
       recordDeliveryOrder({ saleId: row.saleId, doNumber, doDate, doAmount: Number(doAmount), expiryDate: expiry, financeOfficeName: office, notes, confirmDuplicate, confirmHigherAmount }),
     )
   }
+
+  // Owner only: the recalculated commission, shown before saving. Debounced; ignores answers to an older amount.
+  const previewSaleId = row.saleId
+  React.useEffect(() => {
+    if (open !== "do") return
+    const amount = Number(doAmount)
+    if (doAmount === "" || !Number.isFinite(amount)) return
+    let stale = false
+    const timer = setTimeout(() => {
+      previewDoCommission({ saleId: previewSaleId, doAmount: amount })
+        .then((result) => {
+          if (!stale) setCommissionLines(result.lines)
+        })
+        .catch(() => {
+          if (!stale) setCommissionLines(null)
+        })
+    }, 500)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [open, doAmount, previewSaleId])
 
   // What the amount typed in the dialog does to the sale (the rule is in lib/do-split.ts, enforced again on the server).
   const typedAmount = Number(doAmount)
@@ -223,6 +248,18 @@ export function DeliveryOrderActions({
                     <li>The customer owes {formatLKR(splitPreview.additionalDownPaymentDue)} more as an additional down payment
                       {row.saleDownPayment !== null && <> (down payment {formatLKR(row.saleDownPayment)} becomes {formatLKR(requiredDownPayment(row.saleDownPayment, splitPreview.additionalDownPaymentDue))})</>}.</li>
                     <li>The bike price does not change.</li>
+                  </ul>
+                </div>
+              )}
+              {commissionLines && commissionLines.length > 0 && (
+                <div data-testid="commission-preview" className="rounded-md border bg-muted/40 p-2 text-xs">
+                  <p className="font-semibold">Commission after saving (owner only)</p>
+                  <ul className="mt-1 space-y-0.5">
+                    {commissionLines.map((line) => (
+                      <li key={line.text} className={line.tone === "change" ? "text-emerald-700 dark:text-emerald-400" : line.tone === "warning" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}>
+                        {line.text}
+                      </li>
+                    ))}
                   </ul>
                 </div>
               )}

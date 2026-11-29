@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { hasAnyPermission, hasPermission } from "@/lib/permissions"
 import { SaleOverview } from "@/components/sales/sale-overview"
 import { getSaleDocuments } from "@/app/actions/documents"
+import { getCommissionSyncWarning } from "@/app/actions/do-commission"
 
 export const instant = false
 
@@ -90,6 +91,8 @@ export default async function SaleDetailPage({ params }: SalePageProps) {
 
   // Delivery / Delivery Order / RMV documents (null when this user may not see them, or the sale is outside their branch).
   const documents = await getSaleDocuments(saleId)
+  // Owner only: the finance commission did not follow a lower DO (hand-entered or already received).
+  const commissionWarning = await getCommissionSyncWarning(saleId)
 
   // The customer owes additional down payment when a Delivery Order was lower than the finance amount.
   const hasExtraDownPayment = sale.additionalDownPaymentDue > 0 || sale.downPaymentPayments.length > 0
@@ -119,6 +122,7 @@ export default async function SaleDetailPage({ params }: SalePageProps) {
       canCancel={hasPermission(session.user, "CANCEL_SALE")}
       documents={documents.success ? documents.data : null}
       additionalDownPayment={additionalDownPayment}
+      commissionWarning={commissionWarning}
       canRecordDownPayment={hasAnyPermission(session.user, ["CREATE_SALE", "MANAGE_DOCUMENTS"]) && sale.status !== "CANCELLED"}
     />
   )

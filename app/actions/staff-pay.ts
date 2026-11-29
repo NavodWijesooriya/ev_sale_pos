@@ -317,8 +317,8 @@ export async function recalculateStaffMonth(userId: string, month?: string) {
           if (existing && (existing.source === "SALE" || existing.status === "VOIDED")) continue
           const bikePrice = sale.items.reduce((sum, item) => sum + item.price, 0)
           const isFinance = sale.paymentType === "FINANCE"
-          // Commission stays based on the finance amount the sale was made with, even if a lower DO amount later changed the split.
-          const commissionFinanceAmount = sale.originalFinanceAmount ?? sale.financeAmount
+          // Staff finance commission follows the sale's finance amount, which a lower Delivery Order changes (see lib/do-commission.ts).
+          const commissionFinanceAmount = sale.financeAmount
           const amounts = commissionsFor(rates, { paymentType: sale.paymentType, financeAmount: commissionFinanceAmount, bikePrice })
           const row = {
             organizationId: owner.organizationId,
