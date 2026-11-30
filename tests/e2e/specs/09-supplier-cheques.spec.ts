@@ -26,12 +26,12 @@ test.describe.serial("supplier cheques (bike payments)", () => {
     expect((await balanceOf(B.chequeLife.chassis)).balance).toBe(0)
 
     let row = await chequeRow(page, "CHQ-LIFE-001")
-    await expect(row.getByTestId("cheque-status")).toContainText("Issued")
+    await expect(row.getByTestId("cheque-status")).toContainText(/issued/i)
     await row.locator('[data-action="present"]').click()
     await expect.poll(() => statusOf("CHQ-LIFE-001"), { timeout: 60_000 }).toBe("PRESENTED")
 
     row = await chequeRow(page, "CHQ-LIFE-001")
-    await expect(row.getByTestId("cheque-status")).toContainText("Presented")
+    await expect(row.getByTestId("cheque-status")).toContainText(/presented/i)
     await row.locator('[data-action="clear"]').click()
     await expect.poll(() => statusOf("CHQ-LIFE-001"), { timeout: 60_000 }).toBe("CLEARED")
 
@@ -44,7 +44,7 @@ test.describe.serial("supplier cheques (bike payments)", () => {
 
     // Cleared is final: no actions are offered.
     row = await chequeRow(page, "CHQ-LIFE-001")
-    await expect(row.getByTestId("cheque-status")).toContainText("Cleared")
+    await expect(row.getByTestId("cheque-status")).toContainText(/cleared/i)
     await expect(row.locator("[data-action]")).toHaveCount(0)
 
     // A payment made by cheque is changed through the cheque, never edited or voided by hand.

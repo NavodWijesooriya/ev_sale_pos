@@ -156,7 +156,7 @@ test.describe.serial("supplier payments (per bike)", () => {
   test("one cheque for 2 bikes: Bounced voids both payments and both balances go back up", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
     const CHEQUE = "CHQ-TWO-001"
-    await openBulkPay(page, "E2E-SB-CHEQUE", [B.chequeA.chassis, B.chequeB.chassis])
+    await openBulkPay(page, "E2E-SB-PAIR", [B.pairA.chassis, B.pairB.chassis])
     const dialog = await fillPayDialog(page, { method: "CHEQUE", reference: CHEQUE, bank: "E2E Bank" })
     await dialog.getByRole("button", { name: "Record payment" }).click()
     await expect(dialog).toBeHidden({ timeout: 60_000 })
@@ -169,8 +169,8 @@ test.describe.serial("supplier payments (per bike)", () => {
     expect(cheque.status).toBe("ISSUED")
     expect(cheque.amount).toBe(2 * TOTAL)
     expect(cheque.payments).toHaveLength(2)
-    expect((await balanceOf(B.chequeA.chassis)).balance).toBe(0)
-    expect((await balanceOf(B.chequeB.chassis)).balance).toBe(0)
+    expect((await balanceOf(B.pairA.chassis)).balance).toBe(0)
+    expect((await balanceOf(B.pairB.chassis)).balance).toBe(0)
 
     // Issued -> Presented -> Bounced (a reason is required).
     let row = await chequeRow(page, CHEQUE)
@@ -189,23 +189,23 @@ test.describe.serial("supplier payments (per bike)", () => {
     const after = await db.supplierBikeCheque.findUniqueOrThrow({ where: { id: cheque.id }, include: { payments: true } })
     expect(after.statusReason).toBe("Insufficient funds")
     expect(after.payments.map((p) => p.status)).toEqual(["VOIDED", "VOIDED"])
-    expect(await balanceOf(B.chequeA.chassis)).toEqual({ total: TOTAL, paid: 0, balance: TOTAL })
-    expect(await balanceOf(B.chequeB.chassis)).toEqual({ total: TOTAL, paid: 0, balance: TOTAL })
+    expect(await balanceOf(B.pairA.chassis)).toEqual({ total: TOTAL, paid: 0, balance: TOTAL })
+    expect(await balanceOf(B.pairB.chassis)).toEqual({ total: TOTAL, paid: 0, balance: TOTAL })
     expect(
       (await db.supplierBikeChequeEvent.findMany({ where: { chequeId: cheque.id }, orderBy: { createdAt: "asc" } })).map((e) => `${e.fromStatus}>${e.toStatus}`),
     ).toEqual(["null>ISSUED", "ISSUED>PRESENTED", "PRESENTED>BOUNCED"])
 
     // The payments screen shows the bikes as Due again, flagged "Cheque bounced".
-    await findBike(page, B.chequeA.chassis)
-    await expect(status(page, B.chequeA.chassis)).toContainText("Due")
-    await expect(bikeRow(page, B.chequeA.chassis).getByTestId("cheque-flag")).toContainText("Cheque bounced")
-    await expect(bikeRow(page, B.chequeA.chassis)).toContainText(money(TOTAL))
+    await findBike(page, B.pairA.chassis)
+    await expect(status(page, B.pairA.chassis)).toContainText("Due")
+    await expect(bikeRow(page, B.pairA.chassis).getByTestId("cheque-flag")).toContainText("Cheque bounced")
+    await expect(bikeRow(page, B.pairA.chassis)).toContainText(money(TOTAL))
 
     // Bounced is final: no action buttons, and a reload changes nothing.
     row = await chequeRow(page, CHEQUE)
-    await expect(row.getByTestId("cheque-status")).toContainText("Bounced")
+    await expect(row.getByTestId("cheque-status")).toContainText(/bounced/i)
     await expect(row.locator("[data-action]")).toHaveCount(0)
-    expect((await balanceOf(B.chequeB.chassis)).balance).toBe(TOTAL)
+    expect((await balanceOf(B.pairB.chassis)).balance).toBe(TOTAL)
     await close()
   })
 

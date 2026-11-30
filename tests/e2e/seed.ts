@@ -448,7 +448,7 @@ export async function seedE2E(): Promise<E2EFixtures> {
   const UNIT = 100000
   const supplierBikeDefs: Array<[string, boolean]> = [
     ["full", true], ["partial", true], ["bulkA", true], ["bulkB", true], ["over", true], ["editVoid", true],
-    ["chequeLife", true], ["chequeCancel", true], ["chequeA", true], ["chequeB", true],
+    ["chequeLife", true], ["chequeCancel", true], ["pairA", true], ["pairB", true],
     ["csvOne", true], ["csvTwo", true],
     ["advance", false], ["notDue", false], ["viewer", false],
   ]

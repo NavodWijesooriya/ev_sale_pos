@@ -1,17 +1,15 @@
 import { test, expect, loadFixtures, pageAs } from "../fixtures"
 import { db } from "../db"
+import { fillLead, openAddCrmDialog } from "../helpers"
 
 const fx = loadFixtures()
 const existing = fx.customers.duplicateNic
 const clashMessage = `A customer with this NIC already exists: ${existing.name}, 0771234567`
 
 async function addCrmCustomer(page: import("@playwright/test").Page, name: string, phone: string, nic: string) {
-  await page.goto("/dashboard/customers/crm")
-  await page.locator("#crm-name").fill(name)
-  await page.locator("#crm-phone").fill(phone)
-  await page.locator("#crm-nic").fill(nic)
-  await page.locator("#crm-lead-source").selectOption({ index: 1 })
-  await page.getByRole("button", { name: "Add CRM Customer" }).click()
+  await openAddCrmDialog(page)
+  const dialog = await fillLead(page, { name, phone, nic })
+  await dialog.getByRole("button", { name: "Save CRM Customer" }).click()
 }
 
 test.describe.serial("customer NIC", () => {
