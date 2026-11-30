@@ -178,7 +178,8 @@ test.describe.serial("RMV: one 6-step checklist, status derived from it", () => 
 
     await page.goto("/dashboard/documents/rmv")
     await page.getByPlaceholder(/Search by customer/).fill(CHASSIS)
-    await expect(page.getByText(PLATE).first()).toBeVisible({ timeout: 60_000 })
+    // The registration number sits in the checklist's (locked) field of that bike's card.
+    await expect(page.getByTestId("reg-no-input").first()).toHaveValue(PLATE, { timeout: 60_000 })
     await close()
   })
 
