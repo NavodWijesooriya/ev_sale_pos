@@ -124,7 +124,8 @@ test.describe.serial("RMV: one 6-step checklist, status derived from it", () => 
     const vehicle = await db.vehicle.findUniqueOrThrow({ where: { chassisNumber: CHASSIS } })
     expect(vehicle.registrationNumber).toBe(PLATE)
 
-    // Steps 2, 3 and 4 are done; the status is still Processing (nothing is handed over yet).
+    // Steps 2, 3 and 4 are done (after a reload, so this shows what was saved); the status is still Processing.
+    await openSale(page)
     await expect(step(page, 2)).toHaveAttribute("data-done", "true")
     await expect(step(page, 3)).toHaveAttribute("data-done", "true")
     await expect(step(page, 4)).toHaveAttribute("data-done", "true")
