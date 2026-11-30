@@ -30,6 +30,8 @@ test.describe.serial("RMV: one 6-step checklist, status derived from it", () => 
   let saleId = ""
 
   async function openSale(page: Page) {
+    // Running a single test of this file: find the bike's sale instead of relying on the first test.
+    if (!saleId) saleId = (await db.sale.findFirstOrThrow({ where: { vehicle: { chassisNumber: CHASSIS } } })).id
     await page.goto(`/dashboard/sales/${saleId}`)
     await expect(page.getByTestId("rmv-checklist")).toBeVisible({ timeout: 60_000 })
   }
