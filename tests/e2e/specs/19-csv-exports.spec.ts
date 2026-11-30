@@ -80,12 +80,13 @@ test.describe.serial("CSV exports match the screen", () => {
     await page.goto("/dashboard/suppliers/bike-payments")
     await page.locator("#f-status").selectOption("ALL")
     await page.locator("#f-supplier").selectOption(fx.supplier.id)
-    await expect(page.getByTestId("bike-row").first()).toBeVisible({ timeout: 60_000 })
-    const total = Number((await page.getByText(/^d+ bikes?( ·.*)?$/).first().innerText()).match(/^(d+)/)![1])
+    // Every bike of the supplier is listed (one page holds 50).
+    const total = await db.supplierBikePayable.count({ where: { organizationId: fx.orgId, supplierId: fx.supplier.id } })
+    expect(total).toBeLessThanOrEqual(50)
     await expect(page.getByTestId("bike-row")).toHaveCount(total, { timeout: 60_000 })
 
     const { name, rows } = await exportCsv(page)
-    expect(name).toMatch(/^supplier-payments-d{4}-d{2}-d{2}.csv$/)
+    expect(name).toMatch(/^supplier-payments-\d{4}-\d{2}-\d{2}\.csv$/)
     expect(rows[0].slice(0, 3)).toEqual(["Supplier", "Model", "Chassis no."])
     const body = rows.slice(1)
     expect(body).toHaveLength(total)

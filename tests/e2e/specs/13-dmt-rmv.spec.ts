@@ -83,7 +83,7 @@ test.describe.serial("RMV: one 6-step checklist, status derived from it", () => 
     const { page, close } = await pageAs(browser, "owner")
     await openSale(page)
     for (const [index, [key]] of DOCS.entries()) {
-      await page.getByTestId(`doc-${key}`).check()
+      await page.getByTestId(`doc-${key}`).click()
       await saved(async () => (await dmt(saleId))[key])
       await expect(page.getByTestId("rmv-docs-counter")).toContainText(`${index + 1}/4 collected`)
       if (index < 3) await expect(status(page)).toContainText("Pending")
