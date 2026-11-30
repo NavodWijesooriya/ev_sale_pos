@@ -1,7 +1,7 @@
 import { test, expect, loadFixtures, pageAs } from "../fixtures"
 import { db } from "../db"
 import { createSale } from "../helpers"
-import { fillReceiveDialog, receivePayment } from "../finance"
+import { fillReceiveDialog, receivePayment, recordDeliveryOrder } from "../finance"
 
 const LOAN = 400000
 
@@ -45,6 +45,8 @@ test.describe.serial("finance receivables", () => {
       sid[key] = s.saleId
       expect((await detail(key)).balanceAmount).toBe(LOAN)
     }
+    // Money can only be received against a recorded Delivery Order.
+    for (const key of Object.keys(sid)) await recordDeliveryOrder(sid[key])
     await close()
   })
 

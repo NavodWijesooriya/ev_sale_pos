@@ -1,12 +1,12 @@
 import fs from "node:fs"
-import type { Download, Page } from "@playwright/test"
+import type { Download, Locator, Page } from "@playwright/test"
 import { test, expect, loadFixtures, pageAs } from "../fixtures"
 import { db } from "../db"
 import { parseMoney } from "../helpers"
-import { paySupplier } from "../supplier"
+import { findBike, payBike } from "../supplier"
 
 const fx = loadFixtures()
-const G = fx.supplierGrns
+const B = fx.supplierBikes
 
 /** Minimal RFC 4180 reader for what lib/csv.ts writes (BOM, CRLF, quoted text, plain numbers). */
 function parseCsv(text: string): string[][] {
@@ -56,127 +56,91 @@ async function exportCsv(page: Page, scope = page.locator("main")) {
   return readCsv(download)
 }
 
+/** Click a specific export button (the ledger and the cheque list name theirs differently). */
+async function exportVia(page: Page, button: Locator) {
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), button.click()])
+  return readCsv(download)
+}
+
 const num = (s: string) => Number(s)
 
 test.describe.serial("CSV exports match the screen", () => {
-  test("setup: a payment and two cheques exist for the supplier", async ({ browser }) => {
+  test("setup: a bank payment and two cheques exist for the supplier's bikes", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
-    await paySupplier(page, {
-      supplierName: fx.supplier.name,
-      method: "BankTransfer",
-      amount: 30000,
-      allocations: { [G.advTarget.grnNumber]: 30000 },
-      reference: "TRF-CSV-1",
-    })
-    // All three payments go to one GRN no other spec touches (100,000 owed), so this spec stands alone.
-    for (const number of ["CSV-CHQ-1", "CSV-CHQ-2"]) {
-      await paySupplier(page, {
-        supplierName: fx.supplier.name,
-        method: "CHEQUE",
-        amount: 20000,
-        allocations: { [G.advTarget.grnNumber]: 20000 },
-        cheque: { number, bank: "E2E Bank" },
-      })
-    }
-    expect(await db.cheque.count({ where: { organizationId: fx.orgId, chequeNumber: { startsWith: "CSV-CHQ" } } })).toBe(2)
+    await payBike(page, B.csvOne.chassis, { method: "BankTransfer", amounts: { [B.csvOne.chassis]: 30000 }, reference: "TRF-CSV-1" })
+    // Two cheques of 20,000, one per bike: no other spec touches these two bikes, so this spec stands alone.
+    await payBike(page, B.csvOne.chassis, { method: "CHEQUE", amounts: { [B.csvOne.chassis]: 20000 }, reference: "CSV-CHQ-1", bank: "E2E Bank" })
+    await payBike(page, B.csvTwo.chassis, { method: "CHEQUE", amounts: { [B.csvTwo.chassis]: 20000 }, reference: "CSV-CHQ-2", bank: "E2E Bank" })
+    expect(await db.supplierBikeCheque.count({ where: { organizationId: fx.orgId, chequeNumber: { startsWith: "CSV-CHQ" } } })).toBe(2)
     await close()
   })
 
-  test("Supplier outstanding: rows and totals equal the table and the card", async ({ browser }) => {
+  test("Supplier payments: one CSV row per bike on screen, and the paid total equals the database", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
-    await page.goto("/dashboard/suppliers/reports")
-    await page.getByRole("tab", { name: "Outstanding" }).click()
-    const description = await page.getByText(/Purchases Rs\. .* · Paid Rs\. .* · Outstanding Rs\./).first().innerText()
-    const [purchases, paid, outstanding] = [...description.matchAll(/Rs\. ([\d,]+\.\d\d)/g)].map((m) => parseMoney(m[1]))
-    const tableRows = await page.getByRole("tabpanel", { name: "Outstanding" }).locator("tbody tr").count()
+    await page.goto("/dashboard/suppliers/bike-payments")
+    await page.locator("#f-status").selectOption("ALL")
+    await page.locator("#f-supplier").selectOption(fx.supplier.id)
+    await expect(page.getByTestId("bike-row").first()).toBeVisible({ timeout: 60_000 })
+    const total = Number((await page.getByText(/^d+ bikes?( ·.*)?$/).first().innerText()).match(/^(d+)/)![1])
+    await expect(page.getByTestId("bike-row")).toHaveCount(total, { timeout: 60_000 })
 
-    const { name, rows } = await exportCsv(page, page.getByRole("tabpanel", { name: "Outstanding" }))
-    expect(name).toMatch(/^supplier_outstanding_\d{4}-\d{2}-\d{2}\.csv$/)
-    expect(rows[0][0]).toBe("Supplier")
-    const body = rows.slice(1, -1)
-    expect(body).toHaveLength(tableRows)
-    const total = rows[rows.length - 1]
-    expect(total[0]).toBe("Total")
-    expect([num(total[1]), num(total[2]), num(total[3])]).toEqual([purchases, paid, outstanding])
-    // The supplier line carries the same figures as the database (other specs may also have paid this supplier).
-    const sums = await db.gRN.aggregate({
-      where: { organizationId: fx.orgId, supplierId: fx.supplier.id },
-      _sum: { totalAmount: true, paidAmount: true, balanceAmount: true },
-    })
-    const mine = body.find((r) => r[0] === fx.supplier.name)!
-    expect(num(mine[1])).toBe(sums._sum.totalAmount)
-    expect(num(mine[2])).toBe(sums._sum.paidAmount)
-    expect(num(mine[3])).toBe(sums._sum.balanceAmount)
-    expect(sums._sum.paidAmount).toBeGreaterThanOrEqual(70_000)
+    const { name, rows } = await exportCsv(page)
+    expect(name).toMatch(/^supplier-payments-d{4}-d{2}-d{2}.csv$/)
+    expect(rows[0].slice(0, 3)).toEqual(["Supplier", "Model", "Chassis no."])
+    const body = rows.slice(1)
+    expect(body).toHaveLength(total)
+    expect(body.every((r) => r[0] === fx.supplier.name)).toBe(true)
+    // Paid column (index 9) = every active payment to the supplier, and the two bikes of the setup are in there.
+    const paid = await db.supplierBikePayment.aggregate({ where: { organizationId: fx.orgId, supplierId: fx.supplier.id, status: "ACTIVE" }, _sum: { amount: true } })
+    expect(body.reduce((sum, r) => sum + num(r[9]), 0)).toBe(paid._sum.amount ?? 0)
+    const one = body.find((r) => r[2] === B.csvOne.chassis)!
+    expect([num(one[6]), num(one[7]), num(one[8]), num(one[9]), num(one[10])]).toEqual([B.csvOne.unitPrice, B.csvOne.rmvCharge, B.csvOne.total, 50000, B.csvOne.total - 50000])
+    expect(one[17]).toBe("Partly paid")
     await close()
   })
 
   test("Supplier ledger: every line and the closing balance equal the screen", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
-    await page.goto(`/dashboard/suppliers/reports?supplierId=${fx.supplier.id}`)
-    const panel = page.getByRole("tabpanel", { name: "Ledger" })
-    await expect(panel.getByText(/Balance owed/)).toBeVisible({ timeout: 60_000 })
-    const header = await panel.getByText(/Balance owed Rs\./).innerText()
-    const [balance, advance] = [...header.matchAll(/Rs\. ([\d,]+\.\d\d)/g)].map((m) => parseMoney(m[1]))
-    const lines = await panel.locator("tbody tr").count()
+    await page.goto(`/dashboard/suppliers/reports?supplier=${fx.supplier.id}`)
+    await expect(page.getByTestId("ledger-table")).toBeVisible({ timeout: 60_000 })
+    const lines = await page.getByTestId("ledger-row").count()
+    const closing = parseMoney(await page.getByTestId("ledger-closing").innerText())
 
-    const { name, rows } = await exportCsv(page, panel)
-    expect(name).toMatch(/^supplier_ledger_e2e_supplier_\d{4}-\d{2}-\d{2}\.csv$/)
-    expect(rows[0].slice(0, 3)).toEqual(["Date", "Type", "Reference"])
-    // header + one line per ledger entry + closing balance + advance held
-    expect(rows).toHaveLength(1 + lines + 2)
-    expect(num(rows[rows.length - 2][6])).toBe(balance)
-    expect(num(rows[rows.length - 1][6])).toBe(advance)
-    // The debits (GRNs) and credits (payments) add up to the closing balance.
-    const entries = rows.slice(1, -2)
-    const owed = entries.reduce((s, r) => s + num(r[4] || "0") - num(r[5] || "0"), 0)
-    expect(owed).toBeCloseTo(balance, 2)
+    const { name, rows } = await exportVia(page, page.getByTestId("export-ledger"))
+    expect(name).toBe("supplier_ledger_E2E_Supplier.csv")
+    expect(rows[1].slice(0, 4)).toEqual(["Date", "Type", "Description", "Reference"])
+    // header lines + opening + one row per ledger entry + closing + blank + not-due line
+    expect(rows[2][2]).toBe("Opening balance")
+    const entries = rows.slice(3, 3 + lines)
+    expect(entries).toHaveLength(lines)
+    const closingRow = rows[3 + lines]
+    expect(closingRow[2]).toBe("Closing balance")
+    expect(num(closingRow[6])).toBe(closing)
+    // Debits (bikes due, reversals) minus credits (payments) add up to the closing balance.
+    const owed = entries.reduce((sum, r) => sum + num(r[4] || "0") - num(r[5] || "0"), 0)
+    expect(owed).toBeCloseTo(closing, 2)
+    // The setup's two cheques are on the ledger as payments by cheque.
+    expect(entries.filter((r) => r[1] === "Payment" && /^Cheque CSV-CHQ-[12]$/.test(r[3]))).toHaveLength(2)
     await close()
   })
 
-  test("Supplier payment history: one row per payment shown", async ({ browser }) => {
-    const { page, close } = await pageAs(browser, "owner")
-    await page.goto("/dashboard/suppliers/reports")
-    await page.getByRole("tab", { name: "Payment history" }).click()
-    const panel = page.getByRole("tabpanel", { name: "Payment history" })
-    await expect(panel.locator("tbody tr").first()).toBeVisible({ timeout: 60_000 })
-    const shown = await panel.locator("tbody tr").count()
-    const { rows } = await exportCsv(page, panel)
-    expect(rows[0][0]).toBe("Payment")
-    expect(rows.length - 1).toBe(shown)
-    const payments = await db.supplierPayment.findMany({ where: { organizationId: fx.orgId, supplierId: fx.supplier.id } })
-    expect(shown).toBe(payments.length)
-    expect(rows.slice(1).reduce((s, r) => s + num(r[5]), 0)).toBe(payments.reduce((s, p) => s + p.amount, 0))
-    await close()
-  })
-
-  test("Cheques: the export follows the status filter and its total equals the screen", async ({ browser }) => {
+  test("Cheques: the export has the cheques on screen, with their bikes, and the amounts add up", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
     await page.goto("/dashboard/suppliers/cheques")
-    const summary = page.getByTestId("cheque-shown-summary")
-    const active = await db.cheque.findMany({
-      where: { organizationId: fx.orgId, status: { in: ["PENDING", "ISSUED", "PRESENTED"] } },
-    })
-    await expect(summary).toContainText(`Showing ${active.length} cheque`, { timeout: 60_000 })
-    const shownTotal = parseMoney((await summary.innerText()).split("total")[1])
-    expect(shownTotal).toBe(active.reduce((s, c) => s + c.amount, 0))
+    await expect(page.getByTestId("cheque-row").first()).toBeVisible({ timeout: 60_000 })
+    const onScreen = await page.getByTestId("cheque-row").count()
+    const all = await db.supplierBikeCheque.findMany({ where: { organizationId: fx.orgId } })
+    expect(onScreen).toBe(all.length)
 
-    const awaiting = await exportCsv(page)
-    expect(awaiting.name).toMatch(/^supplier_cheques_active_/)
-    expect(awaiting.rows[0][0]).toBe("Cheque no.")
-    const listed = awaiting.rows.slice(1, -1).map((r) => r[0])
-    expect(listed).toHaveLength(active.length)
-    expect(listed).toEqual(expect.arrayContaining(["CSV-CHQ-1", "CSV-CHQ-2"]))
-    expect(num(awaiting.rows[awaiting.rows.length - 1][5])).toBe(shownTotal)
-
-    // Another filter, another export: the file follows the filter and its total follows the screen.
-    await page.getByLabel("Filter by status").selectOption("ALL")
-    const everything = await db.cheque.findMany({ where: { organizationId: fx.orgId } })
-    await expect(summary).toContainText(`Showing ${everything.length} cheque`)
-    const all = await exportCsv(page)
-    expect(all.name).toMatch(/^supplier_cheques_all_/)
-    expect(all.rows).toHaveLength(everything.length + 2)
-    expect(num(all.rows[all.rows.length - 1][5])).toBe(parseMoney((await summary.innerText()).split("total")[1]))
+    const { name, rows } = await exportVia(page, page.getByTestId("export-cheques"))
+    expect(name).toBe("supplier_cheques.csv")
+    expect(rows[0].slice(0, 6)).toEqual(["Cheque no", "Bank", "Cheque date", "Supplier", "Amount (Rs.)", "Status"])
+    expect(rows.length - 1).toBe(all.length)
+    expect(rows.slice(1).map((r) => r[0])).toEqual(expect.arrayContaining(["CSV-CHQ-1", "CSV-CHQ-2"]))
+    expect(rows.slice(1).reduce((sum, r) => sum + num(r[4]), 0)).toBe(all.reduce((sum, c) => sum + c.amount, 0))
+    const mine = rows.slice(1).find((r) => r[0] === "CSV-CHQ-1")!
+    expect(mine[7]).toContain(B.csvOne.chassis) // the Bikes column names the bike it covers
+    await findBike(page, B.csvTwo.chassis)
     await close()
   })
 

@@ -53,9 +53,18 @@ export interface E2EFixtures {
   fullInsuranceCommission: number
   users: Record<RoleKey, { email: string; name: string; password: string }>
   customers: Record<string, { id: string; name: string; nic: string }>
-  /** Phase 2: the supplier and its payable GRNs (each owes 100,000 at the start). */
+  /** The supplier whose bikes the supplier-payment specs pay (per bike). */
   supplier: { id: string; name: string }
-  supplierGrns: Record<string, { id: string; grnNumber: string; total: number }>
+  /** A second supplier, used only by the Supplier Commission / Income specs so their bike counts stay exact. */
+  commissionSupplier: { id: string; name: string }
+  /** Default RMV charge per bike (Settings), copied onto every seeded bike payable. */
+  defaultRmvCharge: number
+  /** Supplier bikes (one payable each). Sold ones have a sale; the others are in stock. Each owes unit + RMV. */
+  supplierBikes: Record<string, { payableId: string; vehicleId: string; chassis: string; grnNumber: string; unitPrice: number; rmvCharge: number; total: number; sold: boolean }>
+  /** In stock with a GRN unit cost that differs from the model price (POS must charge the GRN cost). */
+  priceBike: { chassis: string; grnCost: number; modelPrice: number }
+  /** In-stock bikes of the commission supplier (GRN supplier set), for the target / commission spec. */
+  commissionBikes: string[]
   /** Phase 2: in-stock bikes whose GRN was received N days ago (inventory aging buckets). */
   agingBikes: Array<{ days: number; chassisNumber: string; grnNumber: string; tier: "fresh" | "aging" | "warning" | "critical" }>
   /** Read-only probe of another dealership's data (e.g. Jayakodi Motors) for tenant isolation checks. */
@@ -243,7 +252,11 @@ export async function seedE2E(): Promise<E2EFixtures> {
   const insuranceCompany = await prisma.insuranceCompany.create({
     data: { organizationId: org.id, name: "E2E Insurance", contactNo: "0112222222", defaultCommissionRate: 2 },
   })
-  await prisma.commissionSettings.create({ data: { organizationId: org.id, fullInsuranceCommission: 2000 } })
+  const DEFAULT_RMV = 5000
+  await prisma.commissionSettings.create({ data: { organizationId: org.id, fullInsuranceCommission: 2000, supplierRmvCharge: DEFAULT_RMV } })
+  const commissionSupplier = await prisma.supplier.create({
+    data: { organizationId: org.id, name: "E2E Commission Supplier", contactPerson: "Commission Person", phone: "0113000000" },
+  })
 
   const userDefs: Record<Exclude<RoleKey, "platformAdmin" | "otherOwner" | "labOwnerA" | "labOwnerB">, { role: "OrgAdmin" | "BranchManager" | "Cashier" | "SalesRep"; name: string; branchId: string | null; permissions: string[]; envKey: string }> = {
     owner: { role: "OrgAdmin", name: "E2E Owner", branchId: null, permissions: [], envKey: "E2E_PASSWORD_OWNER" },
@@ -254,6 +267,8 @@ export async function seedE2E(): Promise<E2EFixtures> {
       permissions: [
         "CREATE_GRN", "TRANSFER_STOCK", "VIEW_INVENTORY_COST", "CREATE_SALE", "MANAGE_SUPPLIERS", "RECORD_PAYMENTS",
         "MANAGE_CHEQUES", "MANAGE_FINANCE_RECEIVABLES", "MANAGE_BANK_DEPOSITS", "MANAGE_CUSTOMERS", "VIEW_REPORTS",
+        // Can see and pay supplier bikes, but is not the owner: no commission column.
+        "MANAGE_SUPPLIER_PAYMENTS", "MANAGE_DOCUMENTS",
       ],
       envKey: "E2E_PASSWORD_BRANCH_MANAGER",
     },
@@ -351,6 +366,11 @@ export async function seedE2E(): Promise<E2EFixtures> {
     ["tinBuyer", "E2E TIN Customer", "930000002V"],
     ["histBuyer", "E2E History Customer", "930000003V"],
     ["advModel", "E2E Model Advance Customer", "930000004V"],
+    // supplier-payment seed sales, the commission spec's sales and the POS price spec
+    ["supplierSale", "E2E Supplier Sale Customer", "940000001V"],
+    ["commSupplierOne", "E2E Supplier Commission Customer One", "940000002V"],
+    ["commSupplierTwo", "E2E Supplier Commission Customer Two", "940000003V"],
+    ["priceBuyer", "E2E Price Customer", "940000004V"],
   ] as const
   const customers: E2EFixtures["customers"] = {}
   for (const [key, name, nic] of customerDefs) {
@@ -422,28 +442,86 @@ export async function seedE2E(): Promise<E2EFixtures> {
     })
   }
 
-  // Phase 2: GRNs payable to the supplier (each owes 100,000), in Branch A.
-  const supplierGrns: E2EFixtures["supplierGrns"] = {}
-  const grnKeys = ["full", "partial", "splitA", "splitB", "over", "advTarget", "chequeLife", "chequeBounce", "chequeCancel", "overAlloc"]
-  for (const [index, key] of grnKeys.entries()) {
-    const grnNumber = `E2E SG${String(index + 1).padStart(2, "0")}`
-    const grn = await prisma.gRN.create({
+  // Supplier bikes: one GRN with the supplier set, one bike + one payable (unit price + default RMV) each. Sold bikes get a
+  // sale straight in the database (the supplier specs are about paying, not about selling).
+  const ownerRow = await prisma.user.findFirstOrThrow({ where: { organizationId: org.id, email: users.owner.email } })
+  const UNIT = 100000
+  const supplierBikeDefs: Array<[string, boolean]> = [
+    ["full", true], ["partial", true], ["bulkA", true], ["bulkB", true], ["over", true], ["editVoid", true],
+    ["chequeLife", true], ["chequeCancel", true], ["chequeA", true], ["chequeB", true],
+    ["csvOne", true], ["csvTwo", true],
+    ["advance", false], ["notDue", false], ["viewer", false],
+  ]
+  const supplierBikes: E2EFixtures["supplierBikes"] = {}
+  const sbGrn = await prisma.gRN.create({
+    data: {
+      organizationId: org.id, branchId: branchA.id, supplierId: supplier.id, grnNumber: "E2E SB01",
+      totalAmount: supplierBikeDefs.length * (UNIT + DEFAULT_RMV), date: new Date(Date.UTC(2026, 9, 1)), receivedDate: new Date(Date.UTC(2026, 9, 1)),
+    },
+  })
+  for (const [index, [key, sold]] of supplierBikeDefs.entries()) {
+    const chassis = `E2E-SB-${key.toUpperCase()}`
+    const vehicle = await prisma.vehicle.create({
       data: {
-        organizationId: org.id,
-        branchId: branchA.id,
-        supplierId: supplier.id,
-        grnNumber,
-        totalAmount: 100000,
-        balanceAmount: 100000,
-        paidAmount: 0,
-        paymentStatus: "UNPAID",
-        // Stagger the dates so "oldest first" is deterministic.
-        date: new Date(Date.UTC(2026, 9, index + 1)),
-        receivedDate: new Date(Date.UTC(2026, 9, index + 1)),
+        organizationId: org.id, branchId: branchA.id, grnId: sbGrn.id, vehicleModelId: model.id, chassisNumber: chassis,
+        motorNumber: `M-${chassis}`, batterySerialNumber: `BAT-${chassis}`, color: "Black", status: sold ? "Sold" : "AVAILABLE", purchasePrice: UNIT,
       },
     })
-    supplierGrns[key] = { id: grn.id, grnNumber, total: 100000 }
+    await prisma.gRNItem.create({ data: { grnId: sbGrn.id, vehicleId: vehicle.id, unitPrice: UNIT } })
+    const payable = await prisma.supplierBikePayable.create({
+      data: { organizationId: org.id, vehicleId: vehicle.id, grnId: sbGrn.id, supplierId: supplier.id, unitPrice: UNIT, rmvCharge: DEFAULT_RMV },
+    })
+    if (sold) {
+      await prisma.sale.create({
+        data: {
+          organizationId: org.id, branchId: branchA.id, customerId: customers.supplierSale.id, userId: ownerRow.id, vehicleId: vehicle.id,
+          invoiceNumber: `INV-E2E-SB-${index + 1}-${Date.now()}`, totalAmount: UNIT, paymentMethod: "Cash", paymentType: "CASH",
+        },
+      })
+    }
+    supplierBikes[key] = { payableId: payable.id, vehicleId: vehicle.id, chassis, grnNumber: sbGrn.grnNumber, unitPrice: UNIT, rmvCharge: DEFAULT_RMV, total: UNIT + DEFAULT_RMV, sold }
   }
+
+  // Commission supplier: two in-stock bikes (sold through the real POS by the commission spec) in a GRN of their own.
+  const csGrn = await prisma.gRN.create({
+    data: {
+      organizationId: org.id, branchId: branchA.id, supplierId: commissionSupplier.id, grnNumber: "E2E SC01", totalAmount: 2 * (UNIT + DEFAULT_RMV),
+      date: new Date(Date.UTC(2026, 9, 2)), receivedDate: new Date(Date.UTC(2026, 9, 2)),
+    },
+  })
+  const commissionBikes: string[] = []
+  for (const n of [1, 2]) {
+    const chassis = `E2E-SC-0${n}`
+    const vehicle = await prisma.vehicle.create({
+      data: {
+        organizationId: org.id, branchId: branchA.id, grnId: csGrn.id, vehicleModelId: model.id, chassisNumber: chassis,
+        motorNumber: `M-${chassis}`, batterySerialNumber: `BAT-${chassis}`, color: "Black", status: "AVAILABLE", purchasePrice: UNIT,
+      },
+    })
+    await prisma.gRNItem.create({ data: { grnId: csGrn.id, vehicleId: vehicle.id, unitPrice: UNIT } })
+    await prisma.supplierBikePayable.create({
+      data: { organizationId: org.id, vehicleId: vehicle.id, grnId: csGrn.id, supplierId: commissionSupplier.id, unitPrice: UNIT, rmvCharge: DEFAULT_RMV },
+    })
+    commissionBikes.push(chassis)
+  }
+
+  // POS price: the bike was received at 450,000 while its model (Scooter S1) is listed at 500,000.
+  const priceGrn = await prisma.gRN.create({
+    data: {
+      organizationId: org.id, branchId: branchA.id, supplierId: supplier.id, grnNumber: "E2E SP01", totalAmount: 450000 + DEFAULT_RMV,
+      date: new Date(Date.UTC(2026, 9, 3)), receivedDate: new Date(Date.UTC(2026, 9, 3)),
+    },
+  })
+  const priceVehicle = await prisma.vehicle.create({
+    data: {
+      organizationId: org.id, branchId: branchA.id, grnId: priceGrn.id, vehicleModelId: model.id, chassisNumber: "E2E-STOCK-PRICE-01",
+      motorNumber: "M-E2E-STOCK-PRICE-01", batterySerialNumber: "BAT-E2E-STOCK-PRICE-01", color: "Black", status: "AVAILABLE", purchasePrice: 450000,
+    },
+  })
+  await prisma.gRNItem.create({ data: { grnId: priceGrn.id, vehicleId: priceVehicle.id, unitPrice: 450000 } })
+  await prisma.supplierBikePayable.create({
+    data: { organizationId: org.id, vehicleId: priceVehicle.id, grnId: priceGrn.id, supplierId: supplier.id, unitPrice: 450000, rmvCharge: DEFAULT_RMV },
+  })
 
   // Phase 2: in-stock bikes of known age for the inventory aging report (age comes from the GRN received date).
   const DAY = 24 * 60 * 60 * 1000
@@ -589,7 +667,11 @@ export async function seedE2E(): Promise<E2EFixtures> {
     otherOrg: { id: otherOrg.id, name: otherOrg.businessName, chassisNumber: "E2E-OTHER-ORG-01", modelName: otherModel.modelName },
     labOrg: { id: labOrg.id, name: labOrg.businessName },
     supplier: { id: supplier.id, name: supplier.name },
-    supplierGrns,
+    commissionSupplier: { id: commissionSupplier.id, name: commissionSupplier.name },
+    defaultRmvCharge: DEFAULT_RMV,
+    supplierBikes,
+    priceBike: { chassis: "E2E-STOCK-PRICE-01", grnCost: 450000, modelPrice: 500000 },
+    commissionBikes,
     agingBikes,
   }
   fs.mkdirSync(path.dirname(FIXTURES_PATH), { recursive: true })
