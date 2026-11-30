@@ -57,6 +57,7 @@ export function PayDialog({ rows, onClose, onDone }: { rows: SupplierBikeRow[]; 
   const [date, setDate] = React.useState(todayISO())
   const [method, setMethod] = React.useState<PayMethod>("BankTransfer")
   const [reference, setReference] = React.useState("")
+  const [bankName, setBankName] = React.useState("")
   const [note, setNote] = React.useState("")
   const [confirmAdvance, setConfirmAdvance] = React.useState(false)
   const [confirmOverpay, setConfirmOverpay] = React.useState(false)
@@ -70,7 +71,7 @@ export function PayDialog({ rows, onClose, onDone }: { rows: SupplierBikeRow[]; 
   const unsold = lines.filter((l) => !l.row.sale)
   const over = lines.filter((l) => l.row.sale && l.amount > l.row.balance + EPSILON)
   const invalid = lines.some((l) => !Number.isFinite(l.amount) || l.amount <= 0)
-  const blocked = invalid || (unsold.length > 0 && !confirmAdvance) || (over.length > 0 && !confirmOverpay) || (method === "CHEQUE" && !reference.trim())
+  const blocked = invalid || (unsold.length > 0 && !confirmAdvance) || (over.length > 0 && !confirmOverpay) || (method === "CHEQUE" && (!reference.trim() || !bankName.trim()))
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -81,6 +82,7 @@ export function PayDialog({ rows, onClose, onDone }: { rows: SupplierBikeRow[]; 
         paymentDate: date,
         method,
         referenceNo: reference.trim() || undefined,
+        bankName: method === "CHEQUE" ? bankName.trim() : undefined,
         note: note.trim() || undefined,
         confirmAdvance,
         confirmOverpay,
@@ -131,7 +133,7 @@ export function PayDialog({ rows, onClose, onDone }: { rows: SupplierBikeRow[]; 
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="sbp-date">Date *</Label>
+              <Label htmlFor="sbp-date">{method === "CHEQUE" ? "Cheque date * (post-dated allowed)" : "Date *"}</Label>
               <Input id="sbp-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
             </div>
             <div className="space-y-1.5">
@@ -140,10 +142,21 @@ export function PayDialog({ rows, onClose, onDone }: { rows: SupplierBikeRow[]; 
                 {PAY_METHODS.map((m) => <option key={m} value={m}>{payMethodLabel(m)}</option>)}
               </select>
             </div>
-            <div className="space-y-1.5 sm:col-span-2">
+            <div className={`space-y-1.5 ${method === "CHEQUE" ? "" : "sm:col-span-2"}`}>
               <Label htmlFor="sbp-ref">{method === "CHEQUE" ? "Cheque number *" : "Reference no."}</Label>
               <Input id="sbp-ref" maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} required={method === "CHEQUE"} />
             </div>
+            {method === "CHEQUE" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="sbp-bank">Bank *</Label>
+                <Input id="sbp-bank" maxLength={120} value={bankName} onChange={(e) => setBankName(e.target.value)} required />
+              </div>
+            )}
+            {method === "CHEQUE" && (
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                One cheque is issued for the whole payment{rows.length > 1 ? ` (${rows.length} bikes)` : ""}. Track it in Cheque Management; if it bounces or is cancelled, these payments are voided automatically.
+              </p>
+            )}
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="sbp-note">Note</Label>
               <Textarea id="sbp-note" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
@@ -251,7 +264,8 @@ export function PriceDialog({ row, onClose, onDone }: { row: SupplierBikeRow; on
 export function EditPaymentDialog({ row, payment, onClose, onDone }: { row: SupplierBikeRow; payment: BikePaymentLine; onClose: () => void; onDone: () => void }) {
   const [amount, setAmount] = React.useState(String(payment.amount))
   const [date, setDate] = React.useState(payment.paymentDate.slice(0, 10))
-  const [method, setMethod] = React.useState<PayMethod>(payment.method as PayMethod)
+  // Cheques are created by recording a new payment, so an edit never moves a payment onto CHEQUE.
+  const [method, setMethod] = React.useState<PayMethod>(payment.method === "CHEQUE" ? "BankTransfer" : (payment.method as PayMethod))
   const [reference, setReference] = React.useState(payment.referenceNo ?? "")
   const [note, setNote] = React.useState(payment.note ?? "")
   const [reason, setReason] = React.useState("")
@@ -304,12 +318,12 @@ export function EditPaymentDialog({ row, payment, onClose, onDone }: { row: Supp
             <div className="space-y-1.5">
               <Label htmlFor="ep-method">Method</Label>
               <select id="ep-method" className={nativeSelectClass} value={method} onChange={(e) => setMethod(e.target.value as PayMethod)}>
-                {PAY_METHODS.map((m) => <option key={m} value={m}>{payMethodLabel(m)}</option>)}
+                {PAY_METHODS.filter((m) => m !== "CHEQUE").map((m) => <option key={m} value={m}>{payMethodLabel(m)}</option>)}
               </select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="ep-ref">{method === "CHEQUE" ? "Cheque number" : "Reference no."}</Label>
-              <Input id="ep-ref" maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} required={method === "CHEQUE"} />
+              <Label htmlFor="ep-ref">Reference no.</Label>
+              <Input id="ep-ref" maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} />
             </div>
           </div>
           <div className="space-y-1.5">

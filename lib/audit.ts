@@ -42,6 +42,8 @@ export type AuditAction =
   | "SUPPLIER_BIKE_PAYMENT_RECORDED"
   | "SUPPLIER_BIKE_PAYMENT_EDITED"
   | "SUPPLIER_BIKE_PAYMENT_VOIDED"
+  | "SUPPLIER_BIKE_CHEQUE_ISSUED"
+  | "SUPPLIER_BIKE_CHEQUE_STATUS_CHANGED"
   | "SUPPLIER_RMV_DEFAULT_CHANGED"
   | "GRN_SUPPLIER_ASSIGNED"
   | "CHEQUE_PRESENTED"
@@ -109,6 +111,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   SUPPLIER_BIKE_PAYMENT_RECORDED: "Supplier bike payment recorded",
   SUPPLIER_BIKE_PAYMENT_EDITED: "Supplier bike payment edited",
   SUPPLIER_BIKE_PAYMENT_VOIDED: "Supplier bike payment voided",
+  SUPPLIER_BIKE_CHEQUE_ISSUED: "Supplier cheque issued",
+  SUPPLIER_BIKE_CHEQUE_STATUS_CHANGED: "Supplier cheque status changed",
   SUPPLIER_RMV_DEFAULT_CHANGED: "Default supplier RMV charge changed",
   GRN_SUPPLIER_ASSIGNED: "GRN supplier assigned",
   CHEQUE_PRESENTED: "Cheque presented",

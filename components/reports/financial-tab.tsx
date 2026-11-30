@@ -21,11 +21,12 @@ interface FinancialTabProps {
 export function FinancialTab({ data }: FinancialTabProps) {
   // Commission is dealership income: only the owner receives it in the report payload (see getUnifiedReportsData).
   const canSeeIncome = data.incomeVisible
-  const [mounted, setMounted] = React.useState(false)
-
-  React.useEffect(() => {
-    setMounted(true)
-  }, [])
+  // false on the server and during hydration, true afterwards: the chart only renders in the browser.
+  const mounted = React.useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  )
 
   return (
     <div className="space-y-6 animate-in fade-in-50 duration-200">

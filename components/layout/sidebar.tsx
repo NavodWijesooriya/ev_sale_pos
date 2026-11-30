@@ -7,7 +7,6 @@ import { cn } from "@/lib/utils"
 import {
   Coins,
   BarChart3,
-  Boxes,
   Building2,
   ChevronDown,
   ChevronRight,
@@ -132,6 +131,8 @@ export const navigationItems: NavItem[] = [
       { title: "Suppliers", href: "/dashboard/suppliers/list", anyPermission: ["MANAGE_SUPPLIERS"] },
       // Per bike: pay the supplier after the bike is sold.
       { title: "Supplier Payments", href: "/dashboard/suppliers/bike-payments", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
+      { title: "Cheque Management", href: "/dashboard/suppliers/cheques", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
+      { title: "Supplier Reports", href: "/dashboard/suppliers/reports", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
       // Dealership income: owner only (the page and server actions enforce it too).
       { title: "Supplier Commission", href: "/dashboard/suppliers/commission", ownerOnly: true },
     ],

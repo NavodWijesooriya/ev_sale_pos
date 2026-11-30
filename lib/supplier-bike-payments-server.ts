@@ -152,7 +152,10 @@ function baseSql(user: User, filters: SupplierBikeFilters) {
              g."grnNumber", g."date" AS "grnDate", sup."name" AS "supplierName",
              v."chassisNumber", v."motorNumber", vm."brand", vm."modelName",
              s."id" AS "saleId", s."invoiceNumber", s."saleDate", s."paymentType", s."doStatus", s."doAmount", s."financeStatus",
-             EXISTS (SELECT 1 FROM "Sale" c WHERE c."vehicleId" = p."vehicleId" AND c."status" = ${CANCELLED_SALE_STATUS}) AS "hadCancelled"
+             EXISTS (SELECT 1 FROM "Sale" c WHERE c."vehicleId" = p."vehicleId" AND c."status" = ${CANCELLED_SALE_STATUS}) AS "hadCancelled",
+             (SELECT ch."status"::text FROM "SupplierBikePayment" pv JOIN "SupplierBikeCheque" ch ON ch."id" = pv."chequeId"
+               WHERE pv."payableId" = p."id" AND pv."status" = 'VOIDED' AND ch."status" IN ('BOUNCED', 'CANCELLED')
+               ORDER BY pv."voidedAt" DESC NULLS LAST LIMIT 1) AS "chequeFlag"
       FROM "SupplierBikePayable" p
       JOIN "GRN" g ON g."id" = p."grnId"
       JOIN "Vehicle" v ON v."id" = p."vehicleId"
@@ -203,6 +206,7 @@ interface BaseRow {
   doAmount: number | null
   financeStatus: string | null
   hadCancelled: boolean
+  chequeFlag: "BOUNCED" | "CANCELLED" | null
   pstatus: BikePayStatus
   payments: Array<Omit<BikePaymentLine, "paymentDate" | "createdAt" | "voidedAt"> & { paymentDate: string; createdAt: string; voidedAt: string | null }>
 }
@@ -242,9 +246,11 @@ export async function loadSupplierBikeOverview(
           'wasAdvance', pay."wasAdvance", 'wasOverpay', pay."wasOverpay", 'createdByName', pay."createdByName",
           'createdAt', to_char(pay."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
           'voidedAt', to_char(pay."voidedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-          'voidedByName', pay."voidedByName", 'voidReason', pay."voidReason", 'editReason', pay."editReason", 'batchId', pay."batchId"
+          'voidedByName', pay."voidedByName", 'voidReason', pay."voidReason", 'editReason', pay."editReason", 'batchId', pay."batchId",
+          'chequeId', pay."chequeId", 'chequeNumber', chq."chequeNumber", 'chequeStatus', chq."status"
         ) ORDER BY pay."paymentDate" DESC, pay."createdAt" DESC)
-        FROM "SupplierBikePayment" pay WHERE pay."payableId" = t."id"), '[]'::json)`
+        FROM "SupplierBikePayment" pay LEFT JOIN "SupplierBikeCheque" chq ON chq."id" = pay."chequeId"
+        WHERE pay."payableId" = t."id"), '[]'::json)`
 
   // ONE round trip: the page (with each bike's payments, sale, DO and cancelled-sale flag), the totals, the supplier list and,
   // for the owner, the commission inputs all run in parallel. Nothing is loaded row by row.
@@ -317,6 +323,8 @@ export async function loadSupplierBikeOverview(
         !r.saleId && paid > 0.005 && r.hadCancelled
           ? "The sale of this bike was cancelled. Payments made to the supplier are kept: please review them."
           : null,
+      // Shown until the bike is paid in full again (a bounced cheque is the reason the balance went back up).
+      chequeFlag: r.pstatus === "PAID" || r.pstatus === "OVERPAID" ? null : r.chequeFlag,
       payments: r.payments ?? [],
     }
   })

@@ -23,7 +23,7 @@ import { prisma } from "@/lib/prisma"
 import { activeSale } from "@/lib/sale-status"
 
 // Money a finance (leasing) company still owes the dealership, and the payments it makes.
-// Mirrors app/actions/supplier-payments.ts (allocation, row locks, exactly-once reversal, audit),
+// Mirrors the retired GRN-level supplier payments (allocation, row locks, exactly-once reversal, audit),
 // except that a CHEQUE receipt only RESERVES its allocations and applies them when the cheque clears.
 // Commission is separate (see commission-settlement.ts) and never part of a receivable.
 

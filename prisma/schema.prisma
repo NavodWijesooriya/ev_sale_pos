@@ -89,6 +89,7 @@ model Organization {
   downPaymentPayments        DownPaymentPayment[]
   supplierBikePayables       SupplierBikePayable[]
   supplierBikePayments       SupplierBikePayment[]
+  supplierBikeCheques        SupplierBikeCheque[]
 }
 
 // Owner-configured commission rules. Finance rates live on FinanceCompany.defaultCommissionRate.
@@ -251,6 +252,7 @@ model Supplier {
   monthlyTargets SupplierMonthlyTarget[]
   bikePayables   SupplierBikePayable[]
   bikePayments   SupplierBikePayment[]
+  bikeCheques    SupplierBikeCheque[]
 }
 
 model VehicleModel {
@@ -1598,6 +1600,9 @@ model SupplierBikePayment {
   supplier       Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   // Payments made together in one bulk payment share a batch id (one line per bike).
   batchId        String?
+  // The cheque this payment was made with (one cheque can cover several bike payment lines).
+  chequeId       String?
+  cheque         SupplierBikeCheque? @relation(fields: [chequeId], references: [id], onDelete: SetNull)
 
   amount      Float
   method      String // Cash | BankTransfer | CHEQUE
@@ -1623,4 +1628,62 @@ model SupplierBikePayment {
   @@index([payableId, status])
   @@index([organizationId, status, paymentDate])
   @@index([batchId])
+  @@index([chequeId])
+}
+
+enum BikeChequeStatus {
+  ISSUED
+  PRESENTED
+  CLEARED
+  BOUNCED
+  CANCELLED
+}
+
+/**
+ * A cheque given to a supplier for one or more bike payment lines. Bounced or cancelled: the linked payments are voided.
+ */
+model SupplierBikeCheque {
+  id             String           @id @default(uuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplierId     String?
+  supplier       Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  supplierName   String // snapshot, so history survives a supplier being renamed or removed
+
+  chequeNumber String
+  bankName     String
+  chequeDate   DateTime // the date on the cheque (post-dated allowed)
+  amount       Float
+  status       BikeChequeStatus @default(ISSUED)
+  statusReason String? // why it bounced or was cancelled
+  note         String?
+
+  presentedAt DateTime?
+  clearedAt   DateTime?
+  bouncedAt   DateTime?
+  cancelledAt DateTime?
+
+  createdById   String?
+  createdByName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  payments SupplierBikePayment[]
+  events   SupplierBikeChequeEvent[]
+
+  @@index([organizationId, status, chequeDate])
+  @@index([supplierId])
+}
+
+model SupplierBikeChequeEvent {
+  id         String             @id @default(uuid())
+  chequeId   String
+  cheque     SupplierBikeCheque @relation(fields: [chequeId], references: [id], onDelete: Cascade)
+  fromStatus BikeChequeStatus?
+  toStatus   BikeChequeStatus
+  note       String?
+  userName   String?
+  createdAt  DateTime           @default(now())
+
+  @@index([chequeId])
 }

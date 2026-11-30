@@ -53,6 +53,7 @@ function failure(label: string, error: unknown): { success: false; message: stri
 function revalidateAll() {
   for (const path of [
     "/dashboard/suppliers/bike-payments",
+    "/dashboard/suppliers/cheques",
     "/dashboard/suppliers/[supplierId]",
     "/dashboard",
   ]) {
@@ -171,11 +172,14 @@ const recordSchema = z
     paymentDate: dateString,
     method: z.enum(PAY_METHODS),
     referenceNo: z.string().trim().max(120).optional(),
+    /** Cheque payments only: the bank on the cheque. The payment date is the date written on the cheque (post-dated allowed). */
+    bankName: z.string().trim().max(120).optional(),
     note: z.string().trim().max(500).optional(),
     confirmAdvance: z.boolean().optional(),
     confirmOverpay: z.boolean().optional(),
   })
   .refine((v) => v.method !== "CHEQUE" || !!v.referenceNo, { message: "Enter the cheque number.", path: ["referenceNo"] })
+  .refine((v) => v.method !== "CHEQUE" || !!v.bankName, { message: "Enter the bank on the cheque.", path: ["bankName"] })
   .refine((v) => new Set(v.items.map((i) => i.payableId)).size === v.items.length, { message: "A bike can appear only once." })
 
 export type RecordSupplierBikePaymentsInput = z.infer<typeof recordSchema>
@@ -211,6 +215,41 @@ export async function recordSupplierBikePayments(input: RecordSupplierBikePaymen
       }
       const paid = await paidByPayable(tx, ids)
 
+      // A cheque payment creates ONE issued cheque for all the lines of this payment.
+      let chequeId: string | null = null
+      if (data.method === "CHEQUE") {
+        const supplierId = payables[0].supplierId
+        if (!supplierId) throw new Error("Set the supplier of this bike's GRN before paying by cheque.")
+        const supplier = await tx.supplier.findFirst({ where: { id: supplierId, organizationId }, select: { name: true } })
+        const duplicate = await tx.supplierBikeCheque.findFirst({
+          where: { organizationId, supplierId, chequeNumber: data.referenceNo!, bankName: { equals: data.bankName!, mode: "insensitive" }, status: { in: ["ISSUED", "PRESENTED", "CLEARED"] } },
+          select: { id: true },
+        })
+        if (duplicate) throw new Error(`Cheque ${data.referenceNo} (${data.bankName}) was already issued to this supplier.`)
+        const cheque = await tx.supplierBikeCheque.create({
+          data: {
+            organizationId,
+            supplierId,
+            supplierName: supplier?.name ?? "Supplier",
+            chequeNumber: data.referenceNo!,
+            bankName: data.bankName!,
+            chequeDate: parseDay(data.paymentDate),
+            amount: round2(data.items.reduce((sum, item) => sum + item.amount, 0)),
+            note: data.note || null,
+            createdById: user.id,
+            createdByName: user.name,
+            events: { create: { toStatus: "ISSUED", userName: user.name } },
+          },
+        })
+        chequeId = cheque.id
+        await recordAudit(tx, actor, {
+          action: "SUPPLIER_BIKE_CHEQUE_ISSUED",
+          entityType: "SupplierBikeCheque",
+          entityId: cheque.id,
+          description: `Cheque ${cheque.chequeNumber} (${cheque.bankName}) dated ${data.paymentDate} for ${rs(cheque.amount)} issued to ${cheque.supplierName} covering ${ids.length} bike payment line(s)`,
+        })
+      }
+
       for (const item of data.items) {
         const payable = payables.find((p) => p.id === item.payableId)!
         const amount = round2(item.amount)
@@ -231,6 +270,7 @@ export async function recordSupplierBikePayments(input: RecordSupplierBikePaymen
             payableId: payable.id,
             supplierId: payable.supplierId,
             batchId,
+            chequeId,
             amount,
             method: data.method,
             paymentDate: parseDay(data.paymentDate),
@@ -274,7 +314,6 @@ export async function editBikePayment(input: z.infer<typeof editSchema>): Promis
   try {
     const { user, organizationId, actor } = await requireSupplierPaymentsUser()
     const data = editSchema.parse(input)
-    if (data.method === "CHEQUE" && !data.referenceNo) throw new Error("Enter the cheque number.")
     if (data.method !== "CHEQUE" && data.paymentDate > todayKey()) throw new Error("The payment date cannot be in the future.")
 
     await prisma.$transaction(async (tx) => {
@@ -289,6 +328,8 @@ export async function editBikePayment(input: z.infer<typeof editSchema>): Promis
         include: { payable: { include: { vehicle: { select: { chassisNumber: true } } } } },
       })
       if (payment.status !== "ACTIVE") throw new Error("A voided payment cannot be edited.")
+      if (payment.chequeId) throw new Error("This payment was made by a cheque. Cancel or bounce the cheque in Cheque Management instead.")
+      if (data.method === "CHEQUE") throw new Error("To pay by cheque, record a new payment: it creates the cheque in Cheque Management.")
       const amount = round2(data.amount)
       const paid = (await paidByPayable(tx, [payment.payableId])).get(payment.payableId) ?? 0
       const total = round2(payment.payable.unitPrice + payment.payable.rmvCharge)
@@ -345,6 +386,7 @@ export async function voidBikePayment(input: z.infer<typeof voidSchema>): Promis
         where: { id: data.paymentId },
         include: { payable: { include: { vehicle: { select: { chassisNumber: true } } } } },
       })
+      if (payment.chequeId && payment.status === "ACTIVE") throw new Error("This payment was made by a cheque. Cancel or bounce the cheque in Cheque Management instead.")
       // Exactly-once: only an ACTIVE payment can be voided, so a double click cannot void it twice.
       const updated = await tx.supplierBikePayment.updateMany({
         where: { id: payment.id, status: "ACTIVE" },

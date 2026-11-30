@@ -1,6 +1,8 @@
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { getSupplierBikeOverview } from "@/app/actions/supplier-bike-payments"
+import { getSupplierLedger } from "@/app/actions/supplier-ledger"
+import { SupplierLedgerView } from "@/components/suppliers/supplier-ledger-view"
 import { SupplierBikePaymentsView } from "@/components/suppliers/supplier-bike-payments-view"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { getAuthSession } from "@/lib/auth"
@@ -28,7 +30,9 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
   if (!supplier) notFound()
 
   const canPay = hasPermission(user, "MANAGE_SUPPLIER_PAYMENTS")
-  const overview = canPay ? await getSupplierBikeOverview({ status: "OUTSTANDING", supplierId: supplier.id }) : null
+  const [overview, ledger] = canPay
+    ? await Promise.all([getSupplierBikeOverview({ status: "OUTSTANDING", supplierId: supplier.id }), getSupplierLedger({ supplierId: supplier.id })])
+    : [null, null]
 
   return (
     <div className="w-full space-y-6">
@@ -44,11 +48,17 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
       <Tabs defaultValue={canPay ? "payments" : "details"}>
         <TabsList>
           {canPay && <TabsTrigger value="payments">Payments</TabsTrigger>}
+          {canPay && <TabsTrigger value="ledger">Ledger</TabsTrigger>}
           <TabsTrigger value="details">Details</TabsTrigger>
         </TabsList>
         {canPay && overview && (
           <TabsContent value="payments" className="pt-4">
             <SupplierBikePaymentsView initial={overview} fixedSupplierId={supplier.id} />
+          </TabsContent>
+        )}
+        {canPay && ledger && (
+          <TabsContent value="ledger" className="pt-4">
+            <SupplierLedgerView initial={ledger} />
           </TabsContent>
         )}
         <TabsContent value="details" className="space-y-1 pt-4 text-sm">

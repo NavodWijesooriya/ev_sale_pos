@@ -87,6 +87,10 @@ export interface BikePaymentLine {
   voidReason: string | null
   editReason: string | null
   batchId: string | null
+  /** Set when the payment was made by a cheque issued in Cheque Management: it can only be undone through the cheque. */
+  chequeId: string | null
+  chequeNumber: string | null
+  chequeStatus: "ISSUED" | "PRESENTED" | "CLEARED" | "BOUNCED" | "CANCELLED" | null
 }
 
 export interface SupplierBikeRow {
@@ -119,6 +123,8 @@ export interface SupplierBikeRow {
   advancePaid: number
   /** Set when a sale was cancelled and payments exist: someone should look at them. */
   reviewNote: string | null
+  /** A cheque for this bike bounced or was cancelled (its payments were voided automatically). */
+  chequeFlag: "BOUNCED" | "CANCELLED" | null
   payments: BikePaymentLine[]
 }
 

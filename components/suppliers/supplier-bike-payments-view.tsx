@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { ChevronDown, ChevronRight, Download, HandCoins, LoaderCircle, Pencil, Search, TriangleAlert } from "lucide-react"
 import { getSupplierBikeExportRows, getSupplierBikeOverview } from "@/app/actions/supplier-bike-payments"
 import { Badge } from "@/components/ui/badge"
@@ -393,6 +394,11 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
                         </TableCell>
                         <TableCell>
                           <StatusPill row={row} />
+                          {row.chequeFlag && (
+                            <p data-testid="cheque-flag" className="mt-1 flex items-start gap-1 text-xs font-medium text-red-600 dark:text-red-400">
+                              <TriangleAlert className="mt-0.5 size-3 shrink-0" /> {row.chequeFlag === "BOUNCED" ? "Cheque bounced" : "Cheque cancelled"}
+                            </p>
+                          )}
                           {row.reviewNote && (
                             <p className="mt-1 flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400">
                               <TriangleAlert className="mt-0.5 size-3 shrink-0" /> Sale cancelled: review payments
@@ -478,11 +484,18 @@ function PaymentHistory({ row, onEdit, onVoid }: { row: SupplierBikeRow; onEdit:
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span>by {p.createdByName}</span>
               {p.batchId && <Badge variant="outline">Bulk payment</Badge>}
+              {p.chequeId && (
+                <Link href="/dashboard/suppliers/cheques" className="inline-flex">
+                  <Badge variant="outline">Cheque {p.chequeNumber}: {(p.chequeStatus ?? "").toLowerCase()}</Badge>
+                </Link>
+              )}
               {p.wasAdvance && <Badge className="bg-amber-500/15 text-amber-700">Advance</Badge>}
               {p.wasOverpay && <Badge className="bg-violet-500/15 text-violet-700">Overpayment</Badge>}
               {p.editReason && <span>edited: {p.editReason}</span>}
               {p.status === "VOIDED" ? (
                 <span>voided by {p.voidedByName}: {p.voidReason}</span>
+              ) : p.chequeId ? (
+                <span>change it through the cheque</span>
               ) : (
                 <>
                   <Button size="xs" variant="outline" onClick={() => onEdit(p)}>Edit</Button>
