@@ -1,9 +1,7 @@
 "use server"
 
-import { revalidatePath } from "next/cache"
-import { requireAnyPermission, requirePermission } from "@/lib/authorize"
-import { allDocumentsReceived, type DmtStatusKey, type PlateStatusKey } from "@/lib/dmt"
-import { applyDmtPatch, dmtRevalidationPaths, type DmtPatch } from "@/lib/dmt-server"
+import { requireAnyPermission } from "@/lib/authorize"
+import { RMV_DOCUMENT_COUNT, computeRmvSteps, deriveDmtStatus, dmtStateOf, documentsCollectedCount, type DmtStatusKey } from "@/lib/dmt"
 import { branchFilter, hasAnyPermission, hasPermission } from "@/lib/permissions"
 import { prisma } from "@/lib/prisma"
 import { loadOwnershipHistory, type OwnershipHistory } from "@/lib/ownership"
@@ -32,20 +30,14 @@ export interface BikeDetails {
     customerPhone: string
     customerNic: string | null
   }
+  /** Read-only summary of the sale's RMV checklist (it is worked on from the sale page / RMV Documents). */
   dmt: null | {
     status: DmtStatusKey
-    hasMTA2: boolean
-    hasNIC: boolean
-    hasPhotos: boolean
-    hasTIN: boolean
-    rmvSubmitted: boolean
-    numberPlateStatus: PlateStatusKey
-    isBookOk: boolean
-    isInsuranceOk: boolean
+    documentsCollected: number
+    documentsTotal: number
     registrationNumber: string | null
-    documentsComplete: boolean
+    steps: Array<{ n: number; title: string; done: boolean }>
   }
-  canEditDmt: boolean
   /** Original buyer, every transfer and the current owner (only for a sold bike). */
   ownership: OwnershipHistory | null
   /** The viewer may transfer ownership of this (sold) bike. */
@@ -108,21 +100,17 @@ export async function getBikeDetails(vehicleId: string): Promise<BikeDetails | n
         }
       : null,
     dmt: sale
-      ? {
-          status: (dmt?.status ?? "Pending") as DmtStatusKey,
-          hasMTA2: dmt?.hasMTA2 ?? false,
-          hasNIC: dmt?.hasNIC ?? false,
-          hasPhotos: dmt?.hasPhotos ?? false,
-          hasTIN: dmt?.hasTIN ?? false,
-          rmvSubmitted: dmt ? dmt.status === "Processing" || dmt.status === "Completed" : false,
-          numberPlateStatus: (dmt?.numberPlateStatus ?? "PENDING") as PlateStatusKey,
-          isBookOk: dmt?.isBookOk ?? false,
-          isInsuranceOk: dmt?.isInsuranceOk ?? false,
-          registrationNumber: dmt?.registrationNumber ?? dmt?.registeredNumber ?? null,
-          documentsComplete: dmt ? allDocumentsReceived(dmt) : false,
-        }
+      ? (() => {
+          const state = dmtStateOf(dmt)
+          return {
+            status: deriveDmtStatus(state),
+            documentsCollected: documentsCollectedCount(state),
+            documentsTotal: RMV_DOCUMENT_COUNT,
+            registrationNumber: state.registrationNumber,
+            steps: computeRmvSteps(state).map(({ n, title, done }) => ({ n, title, done })),
+          }
+        })()
       : null,
-    canEditDmt: hasPermission(user, "CREATE_SALE"),
     ownership: sale ? await loadOwnershipHistory(prisma, user.organizationId, vehicle.id) : null,
     canTransfer: Boolean(sale) && vehicle.status === "Sold" && hasPermission(user, "TRANSFER_OWNERSHIP"),
     canViewSale: hasPermission(user, "CREATE_SALE"),
@@ -130,31 +118,5 @@ export async function getBikeDetails(vehicleId: string): Promise<BikeDetails | n
     dmtOwnerName: dmt?.ownerCustomerId
       ? ((await prisma.customer.findUnique({ where: { id: dmt.ownerCustomerId }, select: { name: true } }))?.name ?? null)
       : null,
-  }
-}
-
-export type SaveBikeDmtInput = Pick<
-  DmtPatch,
-  | "hasMTA2"
-  | "hasNIC"
-  | "hasPhotos"
-  | "hasTIN"
-  | "rmvSubmitted"
-  | "numberPlateStatus"
-  | "isBookOk"
-  | "isInsuranceOk"
-  | "registrationNumber"
->
-
-/** Saves the per-bike DMT / RMV checklist. The status is derived and the dashboard cards update with it. */
-export async function saveBikeDmtWorkflow(saleId: string, input: SaveBikeDmtInput) {
-  try {
-    const user = await requirePermission("CREATE_SALE")
-    const { dmt, status, customerId, vehicleIds } = await applyDmtPatch(user, saleId, input)
-    for (const path of dmtRevalidationPaths(saleId, customerId, vehicleIds)) revalidatePath(path)
-    return { success: true as const, status: status as DmtStatusKey, message: `Saved. Status is now ${status}.`, dmtId: dmt.id }
-  } catch (error) {
-    console.error("saveBikeDmtWorkflow error:", error)
-    return { success: false as const, message: error instanceof Error ? error.message : "Could not save." }
   }
 }

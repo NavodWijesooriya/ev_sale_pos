@@ -1,6 +1,7 @@
 "use server"
 
 import { activeSale } from "@/lib/sale-status"
+import { missingDocuments, normaliseStoredStatus } from "@/lib/dmt"
 import { prisma } from "@/lib/prisma"
 import { getAuthSession } from "@/lib/auth"
 import { batchVehicleWhere } from "@/lib/batch"
@@ -81,10 +82,10 @@ export interface PendingDMTItem {
   chassisNumber: string
   branchName: string
   status: string
-  hasMTA2: boolean
   hasNIC: boolean
-  hasPhotos: boolean
-  hasTIN: boolean
+  hasPassportPhotos: boolean
+  hasMTA2: boolean
+  hasFullDocsSigned: boolean
   missingDocuments: string[]
   registeredNumber?: string | null
 }
@@ -137,10 +138,10 @@ export interface AdvancedReportsData {
   pendingDMT: {
     summary: {
       totalPending: number
-      missingMTA2Count: number
       missingNICCount: number
-      missingPhotosCount: number
-      missingTINCount: number
+      missingPassportPhotosCount: number
+      missingMTA2Count: number
+      missingFullDocsCount: number
       processingCount: number
     }
     registrations: PendingDMTItem[]
@@ -416,30 +417,19 @@ export async function getAdvancedReportsData(): Promise<AdvancedReportsData> {
     },
   })
 
-  let missingMTA2Count = 0
   let missingNICCount = 0
-  let missingPhotosCount = 0
-  let missingTINCount = 0
+  let missingPassportPhotosCount = 0
+  let missingMTA2Count = 0
+  let missingFullDocsCount = 0
   let processingCount = 0
 
   const pendingDMTList: PendingDMTItem[] = pendingDMTRegistrationsRaw.map((reg) => {
-    const missing: string[] = []
-    if (!reg.hasMTA2) {
-      missing.push("MTA2 Transfer Form")
-      missingMTA2Count += 1
-    }
-    if (!reg.hasNIC) {
-      missing.push("Customer NIC Copy")
-      missingNICCount += 1
-    }
-    if (!reg.hasPhotos) {
-      missing.push("Passport Photos")
-      missingPhotosCount += 1
-    }
-    if (!reg.hasTIN) {
-      missing.push("TIN Certificate")
-      missingTINCount += 1
-    }
+    // The four required documents (wording lives in lib/dmt.ts).
+    const missing = missingDocuments(reg)
+    if (!reg.hasNIC) missingNICCount += 1
+    if (!reg.hasPassportPhotos) missingPassportPhotosCount += 1
+    if (!reg.hasMTA2) missingMTA2Count += 1
+    if (!reg.hasFullDocsSigned) missingFullDocsCount += 1
 
     if (reg.status === "Processing") {
       processingCount += 1
@@ -463,11 +453,11 @@ export async function getAdvancedReportsData(): Promise<AdvancedReportsData> {
       vehicleSummary,
       chassisNumber,
       branchName: reg.sale.branch.name,
-      status: reg.status,
-      hasMTA2: reg.hasMTA2,
+      status: normaliseStoredStatus(reg.status),
       hasNIC: reg.hasNIC,
-      hasPhotos: reg.hasPhotos,
-      hasTIN: reg.hasTIN,
+      hasPassportPhotos: reg.hasPassportPhotos,
+      hasMTA2: reg.hasMTA2,
+      hasFullDocsSigned: reg.hasFullDocsSigned,
       missingDocuments: missing,
       registeredNumber: reg.registeredNumber,
     }
@@ -565,10 +555,10 @@ export async function getAdvancedReportsData(): Promise<AdvancedReportsData> {
     pendingDMT: {
       summary: {
         totalPending: pendingDMTList.length,
-        missingMTA2Count,
         missingNICCount,
-        missingPhotosCount,
-        missingTINCount,
+        missingPassportPhotosCount,
+        missingMTA2Count,
+        missingFullDocsCount,
         processingCount,
       },
       registrations: pendingDMTList,

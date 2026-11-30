@@ -347,8 +347,8 @@ export async function createNewSale(
               status: DMTStatus.Pending,
               hasMTA2: false,
               hasNIC: false,
-              hasPhotos: false,
-              hasTIN: false,
+              hasPassportPhotos: false,
+              hasFullDocsSigned: false,
             },
           },
         },
@@ -768,8 +768,8 @@ export async function processSale(input: ProcessSaleInput) {
           status: DMTStatus.Pending,
           hasMTA2: false,
           hasNIC: false,
-          hasPhotos: false,
-          hasTIN: false,
+          hasPassportPhotos: false,
+          hasFullDocsSigned: false,
         },
       })
 
@@ -852,80 +852,6 @@ export async function getSaleDetails(saleId: string) {
   } catch (error) {
     console.error("getSaleDetails error:", error)
     return { success: false, error: (error as Error).message, data: null }
-  }
-}
-
-export interface UpdateDMTRegistrationInput {
-  saleId: string
-  status?: DMTStatus
-  hasMTA2?: boolean
-  hasNIC?: boolean
-  hasPhotos?: boolean
-  hasTIN?: boolean
-  registeredNumber?: string
-  registrationNumber?: string
-  isBookOk?: boolean
-  isNumberPlateOk?: boolean
-  isInsuranceOk?: boolean
-}
-
-/**
- * Updates the DMT Registration details and document checklist for an EV sale
- */
-export async function updateDMTRegistration(input: UpdateDMTRegistrationInput) {
-  try {
-    const { user } = await requireAuthOrg()
-    if (!input.saleId) throw new Error("Sale ID is required.")
-
-    // The DMT workflow rules (and the derived status) live in lib/dmt-server.ts.
-    const { dmt, customerId, vehicleIds } = await applyDmtPatch(user as AuthorizedSaleUser, input.saleId, {
-      status: input.status === DMTStatus.Cancelled ? undefined : input.status,
-      hasMTA2: input.hasMTA2,
-      hasNIC: input.hasNIC,
-      hasPhotos: input.hasPhotos,
-      hasTIN: input.hasTIN,
-      registrationNumber: input.registrationNumber ?? input.registeredNumber,
-      isBookOk: input.isBookOk,
-      isNumberPlateOk: input.isNumberPlateOk,
-      isInsuranceOk: input.isInsuranceOk,
-    })
-    for (const path of dmtRevalidationPaths(input.saleId, customerId, vehicleIds)) revalidatePath(path)
-
-    return { success: true, message: "DMT registration status updated successfully!", data: dmt }
-  } catch (error) {
-    console.error("updateDMTRegistration error:", error)
-    return { success: false, error: (error as Error).message || "Failed to update DMT registration." }
-  }
-}
-
-export interface UpdateVehicleDocumentStatusInput {
-  saleId: string
-  isBookOk?: boolean
-  isNumberPlateOk?: boolean
-  isInsuranceOk?: boolean
-  registrationNumber?: string
-}
-
-/**
- * Fast-update action for the three key RMV documents and plate number
- */
-export async function updateVehicleDocumentStatus(input: UpdateVehicleDocumentStatusInput) {
-  try {
-    const { user } = await requireAuthOrg()
-    if (!input.saleId) throw new Error("Sale ID is required.")
-
-    const { dmt, customerId, vehicleIds } = await applyDmtPatch(user as AuthorizedSaleUser, input.saleId, {
-      isBookOk: input.isBookOk,
-      isNumberPlateOk: input.isNumberPlateOk,
-      isInsuranceOk: input.isInsuranceOk,
-      registrationNumber: input.registrationNumber,
-    })
-    for (const path of dmtRevalidationPaths(input.saleId, customerId, vehicleIds)) revalidatePath(path)
-
-    return { success: true, message: "Vehicle document tracking status updated successfully!", data: dmt }
-  } catch (error) {
-    console.error("updateVehicleDocumentStatus error:", error)
-    return { success: false, error: (error as Error).message || "Failed to update vehicle document status." }
   }
 }
 

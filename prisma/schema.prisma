@@ -888,10 +888,16 @@ model DMTRegistration {
   saleId             String            @unique
   sale               Sale              @relation(fields: [saleId], references: [id], onDelete: Cascade)
   status             DMTStatus         @default(Pending)
+  // RMV required documents (the client's list): hasNIC = NIC / Passport copy, hasMTA2 = MTA-2 form signed.
   hasMTA2            Boolean           @default(false)
   hasNIC             Boolean           @default(false)
+  hasPassportPhotos  Boolean           @default(false) // 2 passport-size photos
+  hasFullDocsSigned  Boolean           @default(false) // full documents sent by the supplier, signed by the customer
+  // Retired RMV requirements, no longer read or written (kept until a later clean-up migration drops them).
   hasPhotos          Boolean           @default(false)
   hasTIN             Boolean           @default(false)
+  // Step 2 of the RMV checklist: when the documents were submitted to RMV (null = not submitted).
+  rmvSubmittedAt     DateTime?
   registeredNumber   String?
   registrationNumber String? // Actual bike license plate number once assigned (e.g. WP BHE-1234)
   isBookOk           Boolean           @default(false) // Vehicle Registration Book (පොත)

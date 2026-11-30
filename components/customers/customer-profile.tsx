@@ -43,7 +43,7 @@ import { CustomerType, PaymentMethod, ServiceType, DMTStatus } from "@prisma/cli
 import { formatLKR } from "@/lib/currency"
 import { setVehicleFreeServiceEntitlement } from "@/app/actions/services"
 import { EditCustomerDialog } from "@/components/customers/edit-customer-dialog"
-import { VehicleDocumentTracker } from "@/components/customers/vehicle-document-tracker"
+import { DMT_STATUS_LABELS, normaliseStoredStatus } from "@/lib/dmt"
 
 export interface CustomerProfileData {
   id: string
@@ -688,23 +688,21 @@ export function CustomerProfile({
                   const dmt = sale.dmtRegistration
 
                   return (
-                    <VehicleDocumentTracker
-                      key={sale.id}
-                      saleId={sale.id}
-                      customerName={customer.name}
-                      customerPhone={customer.phone}
-                      modelName={m ? `${m.brand} ${m.modelName}` : "EV Motorcycle"}
-                      chassisNumber={v?.chassisNumber || "—"}
-                      unitGrnNumber={v?.unitGrnNumber}
-                      initialRegistrationNumber={
-                        dmt?.registrationNumber || dmt?.registeredNumber || v?.registrationNumber
-                      }
-                      initialIsBookOk={dmt?.isBookOk ?? false}
-                      initialIsNumberPlateOk={dmt?.isNumberPlateOk ?? false}
-                      initialIsInsuranceOk={dmt?.isInsuranceOk ?? false}
-                      initialLastNotifiedAt={dmt?.lastNotifiedAt}
-                      onUpdated={() => router.refresh()}
-                    />
+                    <div key={sale.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3" data-testid="customer-rmv-row">
+                      <div className="min-w-0 text-sm">
+                        <p className="font-semibold">{m ? `${m.brand} ${m.modelName}` : "EV Motorcycle"}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Chassis {v?.chassisNumber || "-"}
+                          {(dmt?.registrationNumber || dmt?.registeredNumber || v?.registrationNumber) ? ` · ${dmt?.registrationNumber || dmt?.registeredNumber || v?.registrationNumber}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline">{DMT_STATUS_LABELS[normaliseStoredStatus(dmt?.status ?? "Pending") === "Cancelled" ? "Pending" : (normaliseStoredStatus(dmt?.status ?? "Pending") as "Pending" | "Processing" | "Completed")]}</Badge>
+                        <Link href={`/dashboard/sales/${sale.id}`} className="text-xs font-medium text-primary hover:underline">
+                          RMV checklist
+                        </Link>
+                      </div>
+                    </div>
                   )
                 })
               )}

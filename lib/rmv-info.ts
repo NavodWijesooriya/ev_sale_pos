@@ -1,8 +1,15 @@
 import { daysSince, rmvStage, type HandoverTarget, type RmvStage } from "@/lib/documents"
+import { computeRmvSteps, deriveDmtStatus, dmtStateOf, type DmtState, type DmtStatusKey, type RmvStep } from "@/lib/dmt"
 
 const day = (date: Date | null | undefined) => (date ? date.toISOString().slice(0, 10) : null)
 
 export interface RmvDocumentsInfo {
+  /** The checklist state (documents, submission, registration no., plate, CR, hand-overs, insurance). */
+  state: DmtState
+  /** Derived: Pending -> Processing -> Completed. */
+  status: DmtStatusKey
+  steps: RmvStep[]
+  rmvSubmittedAt: string | null
   registrationNumber: string | null
   crReceivedAt: string | null
   crReceived: boolean
@@ -41,6 +48,12 @@ export interface RmvSaleInput {
   financeDetail?: { financeCompany: string } | null
   items: Array<{ vehicle: { registrationNumber: string | null } }>
   dmtRegistration: {
+    hasNIC: boolean
+    hasPassportPhotos: boolean
+    hasMTA2: boolean
+    hasFullDocsSigned: boolean
+    rmvSubmittedAt: Date | null
+    isInsuranceOk: boolean
     isBookOk: boolean
     numberPlateStatus: string
     registrationNumber: string | null
@@ -71,7 +84,12 @@ export function buildRmvInfo(sale: RmvSaleInput): RmvDocumentsInfo | null {
   ].filter((d): d is Date => Boolean(d))
   const oldest = waitingSince.length ? new Date(Math.min(...waitingSince.map((d) => d.getTime()))) : null
   const owner = dmt.ownerCustomer ?? sale.customer
+  const state = dmtStateOf(dmt)
   return {
+    state,
+    status: deriveDmtStatus(state),
+    steps: computeRmvSteps(state),
+    rmvSubmittedAt: day(dmt.rmvSubmittedAt),
     registrationNumber: dmt.registrationNumber ?? dmt.registeredNumber ?? sale.items[0]?.vehicle.registrationNumber ?? null,
     crReceivedAt: day(dmt.crReceivedAt),
     crReceived,

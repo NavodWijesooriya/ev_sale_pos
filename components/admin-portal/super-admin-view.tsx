@@ -327,7 +327,7 @@ export function SuperAdminView({
 
                 <Button
                   onClick={() => setIsCreateOpen(true)}
-                  className="h-7 px-3 text-xs font-semibold bg-primary hover:bg-purple-700 text-white gap-1.5 shadow-xs rounded-md cursor-pointer"
+                  className="h-7 px-3 text-xs font-semibold gap-1.5 shadow-xs rounded-md cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Add New Dealership

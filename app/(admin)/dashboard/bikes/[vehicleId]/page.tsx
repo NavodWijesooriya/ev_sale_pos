@@ -119,7 +119,7 @@ export default async function BikeDetailsPage({ params }: { params: Promise<{ ve
               </CardContent>
             </Card>
           )}
-          {bike.dmt && <BikeDmtWorkflow saleId={bike.sale.id} initial={bike.dmt} canEdit={bike.canEditDmt} />}
+          {bike.dmt && <BikeDmtWorkflow saleId={bike.sale.id} summary={bike.dmt} canOpenSale={bike.canViewSale} />}
         </>
       ) : (
         <Card>
