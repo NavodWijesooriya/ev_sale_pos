@@ -2,7 +2,8 @@ import { connection } from "next/server"
 import { redirect } from "next/navigation"
 import { VehicleStatus } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
-import { branchFilter, hasPermission } from "@/lib/permissions"
+import { branchFilter, hasPermission, isOwner } from "@/lib/permissions"
+import { getSupplierCommissionPending } from "@/app/actions/supplier-commission"
 import { EPSILON, isFinanceSale } from "@/lib/finance-receivables"
 import { createClient } from "@/lib/supabase/server"
 import { formatLKR } from "@/lib/currency"
@@ -147,6 +148,8 @@ export default async function DashboardPage() {
   const supplierDue = hasPermission(dealershipUser, "MANAGE_SUPPLIER_PAYMENTS")
     ? await loadSupplierDueSummary({ ...dealershipUser, organizationId })
     : null
+  // Supplier target commission still to receive: dealership income, owner only.
+  const commissionPending = isOwner(dealershipUser) ? await getSupplierCommissionPending() : null
   const stats: Stat[] = [
     {
       title: "EV Bikes In Stock",
@@ -211,6 +214,24 @@ export default async function DashboardPage() {
             iconColor: "text-orange-500",
             bgColor: "bg-orange-500/10 border-orange-500/20",
             href: "/dashboard/suppliers/bike-payments",
+          },
+        ]
+      : []),
+    ...(commissionPending
+      ? [
+          {
+            title: "Supplier commission pending",
+            value: formatLKR(commissionPending.pending + commissionPending.thisMonth),
+            change:
+              commissionPending.pending + commissionPending.thisMonth <= 0
+                ? "Nothing waiting from suppliers"
+                : commissionPending.pending > 0
+                  ? `${formatLKR(commissionPending.pending)} is for months that have ended`
+                  : "All of it is for this month, which is still open",
+            icon: Coins,
+            iconColor: "text-violet-500",
+            bgColor: "bg-violet-500/10 border-violet-500/20",
+            href: "/dashboard/suppliers/commission",
           },
         ]
       : []),

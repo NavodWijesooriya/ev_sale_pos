@@ -76,8 +76,8 @@ export const PERMISSION_DEFINITIONS = {
   },
   VIEW_COST_PRICE: {
     group: "Sales & Billing",
-    label: "View cost price & profit",
-    description: "See bike purchase cost, margins and profit figures on sales and reports.",
+    label: "View cost price",
+    description: "See the bike purchase cost on sales and reports. (Bikes carry no margin: the dealership's income is commission, which is owner only.)",
   },
   // Payments & Cheques
   MANAGE_SUPPLIERS: {

@@ -16,11 +16,11 @@ interface CreateGRNFormProps {
   suppliers: Array<{ id: string; name: string }>
   /** Default supplier RMV charge per bike (Settings), added to every bike's payable. */
   defaultRmvCharge: number
-  models: Array<{ id: string; label: string }>
+  models: Array<{ id: string; label: string; defaultPrice: number }>
   colors: readonly string[]
 }
 
-function createEmptyBike(modelId: string): GRNBikeInput {
+function createEmptyBike(modelId: string, price?: number): GRNBikeInput {
   return {
     chassisNumber: "",
     motorNumber: "",
@@ -29,7 +29,7 @@ function createEmptyBike(modelId: string): GRNBikeInput {
     vehicleModelId: modelId,
     year: undefined,
     color: "",
-    unitCostPrice: undefined as unknown as number,
+    unitCostPrice: (price && price > 0 ? price : undefined) as unknown as number,
   }
 }
 
@@ -45,12 +45,16 @@ export function CreateGRNForm({ branches, suppliers, defaultRmvCharge, models, c
       transportRefNumber: "",
       orderNumber: "",
       transportCost: undefined,
-      bikes: [createEmptyBike(models[0]?.id || "")],
+      bikes: [createEmptyBike(models[0]?.id || "", models[0]?.defaultPrice)],
     },
   })
   const { fields, append, remove } = useFieldArray({ control, name: "bikes" })
   const watchedBikes = useWatch({ control, name: "bikes" })
   const [samePrice, setSamePrice] = React.useState("")
+  // Bike lines whose cost was typed by hand keep it when their model changes; the others follow the model's catalogue price.
+  const [manualCost, setManualCost] = React.useState<ReadonlySet<string>>(new Set())
+  const markManual = (id: string) => setManualCost((current) => (current.has(id) ? current : new Set(current).add(id)))
+  const modelPrice = (modelId: string) => models.find((model) => model.id === modelId)?.defaultPrice
 
   const costs = (watchedBikes ?? []).map((bike) => Number(bike?.unitCostPrice) || 0)
   const units = costs.length
@@ -61,7 +65,10 @@ export function CreateGRNForm({ branches, suppliers, defaultRmvCharge, models, c
   function applySamePrice() {
     const price = Number(samePrice)
     if (!Number.isFinite(price) || price <= 0) return
-    fields.forEach((_, index) => setValue(`bikes.${index}.unitCostPrice`, price, { shouldDirty: true }))
+    fields.forEach((field, index) => {
+      markManual(field.id)
+      setValue(`bikes.${index}.unitCostPrice`, price, { shouldDirty: true })
+    })
   }
 
   function submitForm(values: CreateGRNInput) {
@@ -81,8 +88,9 @@ export function CreateGRNForm({ branches, suppliers, defaultRmvCharge, models, c
         transportRefNumber: "",
         orderNumber: "",
         transportCost: undefined,
-        bikes: [createEmptyBike(models[0]?.id || "")],
+        bikes: [createEmptyBike(models[0]?.id || "", modelPrice(models[0]?.id || ""))],
       })
+      setManualCost(new Set())
       router.refresh()
     })
   }
@@ -175,7 +183,7 @@ export function CreateGRNForm({ branches, suppliers, defaultRmvCharge, models, c
             variant="outline"
             size="sm"
             disabled={fields.length >= 99 || models.length === 0}
-            onClick={() => append(createEmptyBike(models[0]?.id || ""))}
+            onClick={() => append(createEmptyBike(models[0]?.id || "", modelPrice(models[0]?.id || "")))}
           >
             <Plus className="mr-1.5 size-4" />
             Add bike
@@ -240,7 +248,13 @@ export function CreateGRNForm({ branches, suppliers, defaultRmvCharge, models, c
                   <select
                     id={`bike-${index}-model`}
                     required
-                    {...register(`bikes.${index}.vehicleModelId`, { required: "Select a model." })}
+                    {...register(`bikes.${index}.vehicleModelId`, {
+                      required: "Select a model.",
+                      onChange: (event: React.ChangeEvent<HTMLSelectElement>) => {
+                        const price = modelPrice(event.target.value)
+                        if (price && price > 0 && !manualCost.has(field.id)) setValue(`bikes.${index}.unitCostPrice`, price, { shouldDirty: true })
+                      },
+                    })}
                     className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                   >
                     <option value="">Select an EV model</option>
@@ -257,6 +271,7 @@ export function CreateGRNForm({ branches, suppliers, defaultRmvCharge, models, c
                     required
                     {...register(`bikes.${index}.unitCostPrice`, {
                       required: "Enter the unit cost price.",
+                      onChange: () => markManual(field.id),
                       setValueAs: (value: string) => value === "" ? undefined : Number(value),
                     })}
                   />

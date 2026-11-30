@@ -23,6 +23,8 @@ export type AuditAction =
   | "SUPPLIER_COMMISSION_MONTH_REOPENED"
   | "SUPPLIER_COMMISSION_RECEIVED"
   | "SUPPLIER_COMMISSION_RECEIVED_UNDONE"
+  | "SUPPLIER_COMMISSION_RECEIPT_EDITED"
+  | "SUPPLIER_COMMISSION_RECEIPT_VOIDED"
   | "SALE_CHARGE_SETTINGS_CHANGED"
   | "VEHICLE_OWNERSHIP_TRANSFERRED"
   | "STAFF_PAY_CHANGED"
@@ -95,7 +97,9 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   SUPPLIER_TARGETS_COPIED: "Supplier targets copied from last month",
   SUPPLIER_COMMISSION_MONTH_CLOSED: "Supplier commission month closed",
   SUPPLIER_COMMISSION_MONTH_REOPENED: "Supplier commission month reopened",
-  SUPPLIER_COMMISSION_RECEIVED: "Supplier commission marked received",
+  SUPPLIER_COMMISSION_RECEIVED: "Supplier commission receipt recorded",
+  SUPPLIER_COMMISSION_RECEIPT_EDITED: "Supplier commission receipt edited",
+  SUPPLIER_COMMISSION_RECEIPT_VOIDED: "Supplier commission receipt voided",
   SUPPLIER_COMMISSION_RECEIVED_UNDONE: "Supplier commission received undone",
   GRN_CREATED: "GRN created",
   GRN_PAYABLE_UPDATED: "GRN payable updated",

@@ -43,13 +43,13 @@ export interface MonthlyFinancialBucket {
   monthKey: string // "2026-06"
   monthLabel: string // "Jun 2026"
   revenue: number
-  acquisitionCost: number
+  /** Finance commission earned on the month's sales. */
   commission: number
-  grossProfit: number
-  netProfit: number
+  insuranceCommission: number
+  /** Finance + insurance commission (supplier commission is in the Income report). */
+  commissionIncome: number
   salesCount: number
   units: number
-  marginPercent: number
 }
 
 export interface InStockVehicleAgingItem {
@@ -113,9 +113,10 @@ export interface AdvancedReportsData {
   financial: {
     totalRevenue: number
     totalFinanceCommission: number
-    netGrossProfit: number
-    profitMarginPercent: number
-    totalAcquisitionCost: number
+    totalInsuranceCommission: number
+    totalCommissionIncome: number
+    /** True for the owner only: commission is dealership income and is zeroed for everyone else. */
+    incomeVisible: boolean
     monthlyPerformance: MonthlyFinancialBucket[]
   }
   inventoryAging: {
@@ -196,7 +197,6 @@ export async function getAdvancedReportsData(): Promise<AdvancedReportsData> {
           vehicle: {
             select: {
               id: true,
-              purchasePrice: true,
               chassisNumber: true,
               vehicleModel: {
                 select: { brand: true, modelName: true },
@@ -220,8 +220,7 @@ export async function getAdvancedReportsData(): Promise<AdvancedReportsData> {
 
   let totalRevenue = 0
   let totalFinanceCommission = 0
-  let totalAcquisitionCost = 0
-  let netGrossProfit = 0
+  let totalInsuranceCommission = 0
 
   // Prepare 6-month timeline buckets
   const monthlyMap = new Map<string, MonthlyFinancialBucket>()
@@ -234,41 +233,33 @@ export async function getAdvancedReportsData(): Promise<AdvancedReportsData> {
       monthKey: key,
       monthLabel: label,
       revenue: 0,
-      acquisitionCost: 0,
       commission: 0,
-      grossProfit: 0,
-      netProfit: 0,
+      insuranceCommission: 0,
+      commissionIncome: 0,
       salesCount: 0,
       units: 0,
-      marginPercent: 0,
     })
   }
 
   for (const sale of sales) {
-    const vehicleCost =
-      sale.items.length > 0
-        ? sale.items.reduce((sum, it) => sum + (it.vehicle?.purchasePrice || 0), 0)
-        : 0
-
     // Sale value = amount invoiced + advance already paid by the customer.
     // totalAmount is already net of discount and includes additional charges, so
     // they must not be applied again (that double-counted them), and the deducted
     // advance is real revenue that totalAmount no longer contains.
-    // RMV charge and third-party insurance are collected for others (RMV / the insurer), so they are not revenue:
-    // leaving them in would inflate profit by the pass-through amounts.
+    // RMV charge and third-party insurance are collected for others (RMV / the insurer), so they are not turnover.
+    // This is TURNOVER, not profit: bikes are sold at the supplier's price, so the dealership earns commission instead.
     const saleValue =
       sale.totalAmount + (sale.advanceDeducted || 0) - (sale.rmvCharge || 0) - (sale.thirdPartyInsurance || 0)
-    const saleProfit = saleValue - vehicleCost
 
     const commission =
       sale.commissionAmount && sale.commissionAmount > 0
         ? sale.commissionAmount
         : sale.financeCommission || sale.financeDetail?.dealerCommission || 0
+    const insuranceCommission = sale.insuranceCommission ?? 0
 
     totalRevenue += saleValue
     totalFinanceCommission += commission
-    totalAcquisitionCost += vehicleCost
-    netGrossProfit += saleProfit + commission
+    totalInsuranceCommission += insuranceCommission
 
     // Assign to monthly bucket if in last 6 months (Colombo calendar month)
     const monthKey = colomboMonthKey(sale.saleDate)
@@ -276,24 +267,16 @@ export async function getAdvancedReportsData(): Promise<AdvancedReportsData> {
     const bucket = monthlyMap.get(monthKey)
     if (bucket) {
       bucket.revenue += saleValue
-      bucket.acquisitionCost += vehicleCost
       bucket.commission += commission
-      bucket.grossProfit += saleProfit
-      bucket.netProfit += saleProfit + commission
+      bucket.insuranceCommission += insuranceCommission
+      bucket.commissionIncome += commission + insuranceCommission
       bucket.salesCount += 1
       bucket.units += sale.items.length
     }
   }
 
-  // Calculate margin percentages for each month
-  const monthlyPerformance = Array.from(monthlyMap.values()).map((bucket) => ({
-    ...bucket,
-    marginPercent:
-      bucket.revenue > 0 ? Math.round((bucket.netProfit / bucket.revenue) * 100) : 0,
-  }))
-
-  const profitMarginPercent =
-    totalRevenue > 0 ? Math.round((netGrossProfit / totalRevenue) * 100) : 0
+  const monthlyPerformance = Array.from(monthlyMap.values())
+  const totalCommissionIncome = totalFinanceCommission + totalInsuranceCommission
 
   // ==========================================
   // 2. Inventory Aging (Dead Stock)
@@ -559,9 +542,9 @@ export async function getAdvancedReportsData(): Promise<AdvancedReportsData> {
     financial: {
       totalRevenue,
       totalFinanceCommission,
-      netGrossProfit,
-      profitMarginPercent,
-      totalAcquisitionCost,
+      totalInsuranceCommission,
+      totalCommissionIncome,
+      incomeVisible: isOwner(user),
       monthlyPerformance,
     },
     inventoryAging: {
@@ -1803,15 +1786,14 @@ export interface UnifiedReportsData {
   commissionsData: CommissionReportData
 }
 
-/** Report fields that reveal margin or profit (need VIEW_COST_PRICE). */
-const PROFIT_REPORT_FIELDS = [
-  "acquisitionCost",
-  "grossProfit",
-  "netProfit",
-  "marginPercent",
-  "netGrossProfit",
-  "profitMarginPercent",
-  "totalAcquisitionCost",
+/** Commission figures in the reports: dealership income, owner only (zeroed in the payload for everyone else). */
+const COMMISSION_INCOME_REPORT_FIELDS = [
+  "totalFinanceCommission",
+  "totalInsuranceCommission",
+  "totalCommissionIncome",
+  "commission",
+  "insuranceCommission",
+  "commissionIncome",
 ] as const
 
 /** Report fields that reveal what stock cost or how much capital it ties up (need VIEW_INVENTORY_COST). */
@@ -1855,7 +1837,7 @@ export async function getUnifiedReportsData(): Promise<UnifiedReportsData> {
 
   return {
     advancedData: redactKeys(
-      redactKeys(advancedData, hasPermission(user, "VIEW_COST_PRICE") ? [] : PROFIT_REPORT_FIELDS),
+      redactKeys(advancedData, isOwner(user) ? [] : COMMISSION_INCOME_REPORT_FIELDS),
       hasPermission(user, "VIEW_INVENTORY_COST") ? [] : INVENTORY_COST_REPORT_FIELDS,
     ),
     dailySales,

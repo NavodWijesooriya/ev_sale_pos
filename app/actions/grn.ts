@@ -69,7 +69,7 @@ export async function getGRNFormOptions() {
       }),
       prisma.vehicleModel.findMany({
         where: { organizationId },
-        select: { id: true, brand: true, modelName: true },
+        select: { id: true, brand: true, modelName: true, defaultPrice: true },
         orderBy: [{ brand: "asc" }, { modelName: "asc" }],
       }),
     ])
@@ -83,6 +83,8 @@ export async function getGRNFormOptions() {
         models: models.map((model) => ({
           id: model.id,
           label: `${model.brand} ${model.modelName}`,
+          /** The catalogue selling price: pre-fills the bike's unit cost (the dealership sells at the supplier's price). */
+          defaultPrice: model.defaultPrice,
         })),
         colors: GRN_BIKE_COLORS,
       },

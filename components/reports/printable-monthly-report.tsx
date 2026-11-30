@@ -69,11 +69,11 @@ export function PrintableMonthlyReport({ data }: PrintableMonthlyReportProps) {
             </span>
           </div>
           <div className="border border-slate-300 p-2.5 rounded bg-slate-50">
-            <span className="text-[10px] uppercase font-semibold text-slate-600 block">Net Gross Profit</span>
+            <span className="text-[10px] uppercase font-semibold text-slate-600 block">Commission Income</span>
             <span className="text-base font-extrabold text-slate-900 font-mono">
-              {formatLKR(data.financial.netGrossProfit)}
+              {data.financial.incomeVisible ? formatLKR(data.financial.totalCommissionIncome) : "-"}
             </span>
-            <span className="text-[9px] text-slate-600 block font-bold">({data.financial.profitMarginPercent}% Margin)</span>
+            <span className="text-[9px] text-slate-600 block font-bold">(finance + insurance)</span>
           </div>
           <div className="border border-slate-300 p-2.5 rounded bg-slate-50">
             <span className="text-[10px] uppercase font-semibold text-slate-600 block">Stock In Hand</span>
@@ -97,18 +97,17 @@ export function PrintableMonthlyReport({ data }: PrintableMonthlyReportProps) {
       {/* 3. 6-Month Financial Ledger */}
       <div>
         <h2 className="text-sm font-bold uppercase tracking-wider text-slate-800 mb-2 border-b border-slate-300 pb-1">
-          2. Financial & Profitability Ledger (Last 6 Months)
+          2. Turnover & Commission Income Ledger (Last 6 Months)
         </h2>
         <table className="w-full border-collapse border border-slate-300 text-[11px]">
           <thead>
             <tr className="bg-slate-100 text-slate-800">
               <th className="border border-slate-300 p-1.5 text-left font-bold">Month</th>
               <th className="border border-slate-300 p-1.5 text-center font-bold">Units</th>
-              <th className="border border-slate-300 p-1.5 text-right font-bold">Gross Revenue</th>
-              <th className="border border-slate-300 p-1.5 text-right font-bold">COGS (Acquisition)</th>
-              <th className="border border-slate-300 p-1.5 text-right font-bold">Commission</th>
-              <th className="border border-slate-300 p-1.5 text-right font-bold">Net Gross Profit</th>
-              <th className="border border-slate-300 p-1.5 text-center font-bold">Margin</th>
+              <th className="border border-slate-300 p-1.5 text-right font-bold">Turnover</th>
+              <th className="border border-slate-300 p-1.5 text-right font-bold">Finance Commission</th>
+              <th className="border border-slate-300 p-1.5 text-right font-bold">Insurance Commission</th>
+              <th className="border border-slate-300 p-1.5 text-right font-bold">Commission Income</th>
             </tr>
           </thead>
           <tbody>
@@ -117,10 +116,9 @@ export function PrintableMonthlyReport({ data }: PrintableMonthlyReportProps) {
                 <td className="border border-slate-300 p-1.5 font-medium">{row.monthLabel}</td>
                 <td className="border border-slate-300 p-1.5 text-center font-mono">{row.units}</td>
                 <td className="border border-slate-300 p-1.5 text-right font-mono">{formatLKR(row.revenue)}</td>
-                <td className="border border-slate-300 p-1.5 text-right font-mono">{formatLKR(row.acquisitionCost)}</td>
-                <td className="border border-slate-300 p-1.5 text-right font-mono">{formatLKR(row.commission)}</td>
-                <td className="border border-slate-300 p-1.5 text-right font-mono font-bold">{formatLKR(row.netProfit)}</td>
-                <td className="border border-slate-300 p-1.5 text-center font-mono">{row.marginPercent}%</td>
+                <td className="border border-slate-300 p-1.5 text-right font-mono">{data.financial.incomeVisible ? formatLKR(row.commission) : "-"}</td>
+                <td className="border border-slate-300 p-1.5 text-right font-mono">{data.financial.incomeVisible ? formatLKR(row.insuranceCommission) : "-"}</td>
+                <td className="border border-slate-300 p-1.5 text-right font-mono font-bold">{data.financial.incomeVisible ? formatLKR(row.commissionIncome) : "-"}</td>
               </tr>
             ))}
           </tbody>

@@ -1443,22 +1443,34 @@ model SupplierCommissionLine {
 }
 
 /**
- * The supplier paid this month's commission to the dealership (works for open and closed months).
+ * The supplier paid (part of) a month's commission to the dealership. Several receipts per supplier and month are allowed;
+ * a mistake is voided with a reason (never deleted). Works for open and closed months.
  */
 model SupplierCommissionReceipt {
-  id             String       @id @default(uuid())
+  id             String                   @id @default(uuid())
   organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   supplierId     String
   supplierName   String
   month          String // "YYYY-MM"
-  amount         Float // commission total when it was marked received
+  amount         Float
   receivedAt     DateTime
+  method         String? // Cash / BankTransfer / CHEQUE (null on receipts recorded before methods existed)
   reference      String?
+  note           String?
+  status         SupplierBikePaymentStatus @default(ACTIVE)
+  editReason     String?
+  voidedAt       DateTime?
+  voidedById     String?
+  voidedByName   String?
+  voidReason     String?
   recordedById   String?
-  createdAt      DateTime     @default(now())
+  recordedByName String?
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @default(now()) @updatedAt
 
-  @@unique([organizationId, supplierId, month])
+  @@index([organizationId, month, status])
+  @@index([organizationId, supplierId, month])
 }
 
 // ---------------------------------------------------------------------------------------------

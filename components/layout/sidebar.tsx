@@ -86,6 +86,7 @@ export const navigationItems: NavItem[] = [
       { title: "Finance Receivables", href: "/dashboard/finance/receivables", anyPermission: ["MANAGE_FINANCE_RECEIVABLES"] },
       // The pages and server actions below are owner-only.
       { title: "Commission Reports", href: "/dashboard/finance/commissions", ownerOnly: true },
+      { title: "Income Report", href: "/dashboard/reports/income", ownerOnly: true },
       { title: "Finance Companies", href: "/dashboard/finance/companies", ownerOnly: true },
       { title: "Insurance Companies", href: "/dashboard/finance/insurance", ownerOnly: true },
     ],
