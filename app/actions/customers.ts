@@ -571,3 +571,90 @@ export async function createCustomerOnTheFly(data: CreateCustomerOnTheFlyInput) 
     }
   }
 }
+
+export interface PosCustomerInput {
+  name: string
+  nic: string
+  phone: string
+  address: string
+  tinNumber?: string | null
+  email?: string | null
+}
+
+export interface PosCustomer {
+  id: string
+  customerType: CustomerType
+  name: string
+  phone: string
+  email: string | null
+  nic: string | null
+  tinNumber: string | null
+  address: string | null
+}
+
+const POS_CUSTOMER_SELECT = {
+  id: true,
+  customerType: true,
+  name: true,
+  phone: true,
+  email: true,
+  nic: true,
+  tinNumber: true,
+  address: true,
+} as const
+
+/**
+ * Quick-add a customer from New Sale. Name, NIC / passport, phone and address (the RMV needs it) are required; TIN and email
+ * are optional. The NIC is unique per organization: when it already belongs to a customer, NOTHING is created and that
+ * customer comes back as `existing` so the cashier can use them instead.
+ */
+export async function createCustomerForPos(
+  input: PosCustomerInput,
+): Promise<{ success: true; customer: PosCustomer } | { success: false; error: string; existing?: PosCustomer }> {
+  try {
+    const { organizationId } = await requireAuthOrg(["MANAGE_CUSTOMERS", "CREATE_SALE"])
+
+    const name = input.name?.trim() ?? ""
+    const phone = input.phone?.trim() ?? ""
+    const nic = normalizeNic(input.nic)
+    const address = input.address?.trim() ?? ""
+    const email = input.email?.trim() || null
+    const tin = normalizeTin(input.tinNumber)
+
+    if (name.length < 2) return { success: false, error: "Enter the customer's name (at least 2 letters)." }
+    if (name.length > 120) return { success: false, error: "The name is too long." }
+    if (!nic) return { success: false, error: "Enter the NIC or passport number." }
+    if (nic.length > 64) return { success: false, error: "The NIC / passport number is too long." }
+    if (phone.length < 7 || phone.length > 32) return { success: false, error: "Enter a valid phone number." }
+    if (address.length < 5) return { success: false, error: "Enter the address: the RMV registration needs it." }
+    if (address.length > 500) return { success: false, error: "The address is too long." }
+    if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return { success: false, error: "Enter a valid email address, or leave it blank." }
+    if (tin && !/^[A-Z0-9-]{5,20}$/.test(tin)) return { success: false, error: "TIN must be 5 to 20 letters, numbers or dashes." }
+
+    const found = async () => {
+      const clash = await findNicConflict(prisma, organizationId, nic)
+      return clash ? prisma.customer.findUnique({ where: { id: clash.id }, select: POS_CUSTOMER_SELECT }) : null
+    }
+    const duplicate = await found()
+    if (duplicate) return { success: false, error: "Customer already exists.", existing: duplicate }
+
+    try {
+      const customer = await prisma.customer.create({
+        data: { organizationId, name, phone, nic, address, email, tinNumber: tin, category: CustomerCategory.CRM, customerType: CustomerType.CRM },
+        select: POS_CUSTOMER_SELECT,
+      })
+      revalidatePath("/dashboard/customers")
+      return { success: true, customer }
+    } catch (error) {
+      // Two cashiers saving the same NIC at once: the database constraint decides, the loser gets the winner back.
+      if (isNicUniqueViolation(error)) {
+        const winner = await found()
+        return { success: false, error: "Customer already exists.", ...(winner ? { existing: winner } : {}) }
+      }
+      throw error
+    }
+  } catch (error) {
+    console.error("createCustomerForPos error:", error)
+    return { success: false, error: error instanceof Error ? error.message : "Could not create the customer." }
+  }
+}

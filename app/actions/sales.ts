@@ -26,6 +26,7 @@ import { branchFilter, hasPermission } from "@/lib/permissions"
 import { buildRmvInfo } from "@/lib/rmv-info"
 import { activeSale } from "@/lib/sale-status"
 import { redactForUser } from "@/lib/redact"
+import { bikeSalePrice } from "@/lib/sale-price"
 import {
   createNewSaleSchema,
   extendedWarrantyPrice,
@@ -147,7 +148,7 @@ export async function createNewSale(
           ...branchFilter(user),
           status: VehicleStatus.AVAILABLE,
         },
-        include: { vehicleModel: true },
+        include: { vehicleModel: true, grnItems: { select: { unitPrice: true }, orderBy: { id: "asc" }, take: 1 } },
       }),
       financeCompanyId
         ? prisma.financeCompany.findFirst({
@@ -207,7 +208,8 @@ export async function createNewSale(
       throw new Error("A selected free item is no longer available. Refresh the page and choose again.")
     }
 
-    const subtotal = vehicle.vehicleModel.defaultPrice
+    // Bikes are sold at the supplier's price: the bike's own GRN unit cost, or the model price for stock without one.
+    const subtotal = bikeSalePrice(vehicle, vehicle.vehicleModel.defaultPrice).price
     const advanceAmount = pendingAdvance?.amount ?? 0
     const result = await prisma.$transaction(async (tx) => {
       if (pendingAdvance) {
@@ -419,6 +421,7 @@ export async function getPOSInitialData() {
           vehicleModel: true,
           branch: true,
           grn: { select: { grnNumber: true } },
+          grnItems: { select: { unitPrice: true }, orderBy: { id: "asc" }, take: 1 },
         },
         orderBy: {
           createdAt: "desc",
@@ -451,7 +454,14 @@ export async function getPOSInitialData() {
     return {
       success: true,
       data: {
-        vehicles: redactForUser(vehicles, user),
+        // Each bike carries its selling price (its own GRN unit cost, else the model price) and where that came from.
+        vehicles: redactForUser(
+          vehicles.map(({ grnItems, ...vehicle }) => {
+            const price = bikeSalePrice({ grnItems }, vehicle.vehicleModel.defaultPrice)
+            return { ...vehicle, salePrice: price.price, priceSource: price.source, grnUnitCost: price.grnUnitCost }
+          }),
+          user,
+        ),
         customers,
         branches,
         staff,

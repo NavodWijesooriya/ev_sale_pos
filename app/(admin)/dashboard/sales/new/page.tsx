@@ -50,6 +50,9 @@ export default async function NewSalePage() {
     motorNumber: vehicle.motorNumber,
     color: vehicle.color,
     purchasePrice: vehicle.purchasePrice,
+    salePrice: vehicle.salePrice,
+    priceSource: vehicle.priceSource,
+    grnUnitCost: vehicle.grnUnitCost,
     branchId: vehicle.branchId,
     grnNumber: (vehicle as any).grn?.grnNumber ?? null,
     branch: {
