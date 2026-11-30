@@ -25,6 +25,8 @@ const status = (page: Page) => page.getByTestId("rmv-status")
 const step = (page: Page, n: number) => page.getByTestId(`step-${n}`)
 
 test.describe.serial("RMV: one 6-step checklist, status derived from it", () => {
+  // Every step is a server save plus a refresh; on a cold dev server four of them do not fit in the default 150s.
+  test.describe.configure({ timeout: 360_000 })
   let saleId = ""
 
   async function openSale(page: Page) {
