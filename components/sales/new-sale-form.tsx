@@ -93,9 +93,9 @@ export interface InStockVehicle {
   purchasePrice: number
   /** What POS charges for this bike: its own GRN unit cost, or the model price for old stock without one. */
   salePrice: number
-  priceSource: "GRN" | "MODEL"
-  /** The GRN unit cost the bike was received at (null for old stock). */
-  grnUnitCost: number | null
+  priceSource: "SUPPLIER" | "MODEL"
+  /** The bike's payable unit price: the supplier price (null when it has none). */
+  supplierUnitPrice: number | null
   branchId: string
   grnNumber?: string | null
   branch: BranchData
@@ -682,14 +682,14 @@ export function NewSaleForm({
                     <p className="text-xs text-muted-foreground">
                       {selectedVehicle.color || "Color not specified"} · {selectedVehicle.branch.name}
                     </p>
-                    {selectedVehicle.priceSource === "GRN" && selectedVehicle.grnUnitCost !== null && Math.abs(selectedVehicle.grnUnitCost - selectedVehicle.vehicleModel.defaultPrice) > 0.005 && (
+                    {selectedVehicle.priceSource === "SUPPLIER" && selectedVehicle.supplierUnitPrice !== null && Math.abs(selectedVehicle.supplierUnitPrice - selectedVehicle.vehicleModel.defaultPrice) > 0.005 && (
                       <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400" data-testid="price-note">
-                        Model price is now {formatLKR(selectedVehicle.vehicleModel.defaultPrice)}; this bike was received at {formatLKR(selectedVehicle.grnUnitCost)}.
+                        Model price is now {formatLKR(selectedVehicle.vehicleModel.defaultPrice)}; this bike&apos;s supplier price is {formatLKR(selectedVehicle.supplierUnitPrice)}.
                       </p>
                     )}
                     {selectedVehicle.priceSource === "MODEL" && (
                       <p className="mt-0.5 text-xs text-muted-foreground" data-testid="price-fallback">
-                        No GRN price recorded for this bike: using the model price.
+                        No supplier price on this bike: using the model price.
                       </p>
                     )}
                     {selectedVehicle.chassisNumber && (

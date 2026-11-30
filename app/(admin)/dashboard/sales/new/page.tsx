@@ -52,7 +52,7 @@ export default async function NewSalePage() {
     purchasePrice: vehicle.purchasePrice,
     salePrice: vehicle.salePrice,
     priceSource: vehicle.priceSource,
-    grnUnitCost: vehicle.grnUnitCost,
+    supplierUnitPrice: vehicle.supplierUnitPrice,
     branchId: vehicle.branchId,
     grnNumber: (vehicle as any).grn?.grnNumber ?? null,
     branch: {

@@ -148,7 +148,7 @@ export async function createNewSale(
           ...branchFilter(user),
           status: VehicleStatus.AVAILABLE,
         },
-        include: { vehicleModel: true, grnItems: { select: { unitPrice: true }, orderBy: { id: "asc" }, take: 1 } },
+        include: { vehicleModel: true, supplierPayable: { select: { unitPrice: true } } },
       }),
       financeCompanyId
         ? prisma.financeCompany.findFirst({
@@ -208,7 +208,7 @@ export async function createNewSale(
       throw new Error("A selected free item is no longer available. Refresh the page and choose again.")
     }
 
-    // Bikes are sold at the supplier's price: the bike's own GRN unit cost, or the model price for stock without one.
+    // Bikes are sold at the supplier's price: the bike's payable unit price (GRN sets it, Supplier Payments edits it), else the model price.
     const subtotal = bikeSalePrice(vehicle, vehicle.vehicleModel.defaultPrice).price
     const advanceAmount = pendingAdvance?.amount ?? 0
     const result = await prisma.$transaction(async (tx) => {
@@ -421,7 +421,7 @@ export async function getPOSInitialData() {
           vehicleModel: true,
           branch: true,
           grn: { select: { grnNumber: true } },
-          grnItems: { select: { unitPrice: true }, orderBy: { id: "asc" }, take: 1 },
+          supplierPayable: { select: { unitPrice: true } },
         },
         orderBy: {
           createdAt: "desc",
@@ -456,9 +456,9 @@ export async function getPOSInitialData() {
       data: {
         // Each bike carries its selling price (its own GRN unit cost, else the model price) and where that came from.
         vehicles: redactForUser(
-          vehicles.map(({ grnItems, ...vehicle }) => {
-            const price = bikeSalePrice({ grnItems }, vehicle.vehicleModel.defaultPrice)
-            return { ...vehicle, salePrice: price.price, priceSource: price.source, grnUnitCost: price.grnUnitCost }
+          vehicles.map(({ supplierPayable, ...vehicle }) => {
+            const price = bikeSalePrice({ supplierPayable }, vehicle.vehicleModel.defaultPrice)
+            return { ...vehicle, salePrice: price.price, priceSource: price.source, supplierUnitPrice: price.supplierUnitPrice }
           }),
           user,
         ),

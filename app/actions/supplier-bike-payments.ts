@@ -14,7 +14,7 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { recordAudit } from "@/lib/audit"
 import { requireOwner, requirePermission } from "@/lib/authorize"
-import { branchFilter } from "@/lib/permissions"
+import { branchFilter, isOwner } from "@/lib/permissions"
 import { prisma } from "@/lib/prisma"
 import { activeSale } from "@/lib/sale-status"
 import { EPSILON, PAY_METHODS, round2, type SupplierBikeFilters, type SupplierBikeOverview } from "@/lib/supplier-bike-payments"
@@ -116,6 +116,8 @@ const priceSchema = z.object({
   rmvCharge: moneySchema("RMV charge"),
   expectedVersion: z.number().int(),
   reason: z.string().trim().max(300).optional(),
+  /** The editor saw "this bike is already sold ... the invoice will not change" (needed to change a sold bike's unit price). */
+  confirmSold: z.boolean().optional(),
 })
 
 export async function updateBikePrice(input: z.infer<typeof priceSchema>): Promise<Result> {
@@ -135,6 +137,20 @@ export async function updateBikePrice(input: z.infer<typeof priceSchema>): Promi
       if (Math.abs(unitPrice - payable.unitPrice) < EPSILON && Math.abs(rmvCharge - payable.rmvCharge) < EPSILON) {
         throw new Error("Nothing changed.")
       }
+      // A bike that is already sold: the customer invoice was fixed at the sale and does NOT change. Only the owner may change what the
+      // supplier is paid for it, after being warned, and both the change and the unchanged sale are written to the audit log.
+      const unitChanged = Math.abs(unitPrice - payable.unitPrice) >= EPSILON
+      const soldItem = await tx.saleItem.findFirst({
+        where: { vehicleId: payable.vehicleId, sale: { organizationId, ...activeSale } },
+        select: { price: true, sale: { select: { invoiceNumber: true } } },
+        orderBy: { sale: { saleDate: "desc" } },
+      })
+      if (soldItem && unitChanged) {
+        if (!isOwner(user)) throw new Error("Only the owner can change the unit price of a bike that is already sold.")
+        if (!data.confirmSold) {
+          throw new Error(`This bike is already sold at ${rs(soldItem.price)}. The customer invoice will not change. Confirm to change the supplier price.`)
+        }
+      }
       const paid = (await paidByPayable(tx, [payable.id])).get(payable.id) ?? 0
       if (paid > unitPrice + rmvCharge + EPSILON && !data.reason) {
         throw new Error("This bike has already been paid more than the new total. Enter a reason to confirm.")
@@ -149,7 +165,7 @@ export async function updateBikePrice(input: z.infer<typeof priceSchema>): Promi
         action: "SUPPLIER_BIKE_PRICE_CHANGED",
         entityType: "SupplierBikePayable",
         entityId: payable.id,
-        description: `${payable.vehicle.chassisNumber}: unit price ${rs(payable.unitPrice)} -> ${rs(unitPrice)}; RMV ${rs(payable.rmvCharge)} -> ${rs(rmvCharge)}${data.reason ? `. Reason: ${data.reason}` : ""}`,
+        description: `${payable.vehicle.chassisNumber}: unit price ${rs(payable.unitPrice)} -> ${rs(unitPrice)}; RMV ${rs(payable.rmvCharge)} -> ${rs(rmvCharge)}${soldItem ? `. ALREADY SOLD (${soldItem.sale.invoiceNumber}) at ${rs(soldItem.price)}: the sale and customer invoice are unchanged` : ". Bike in stock: POS now sells it at the new unit price"}${data.reason ? `. Reason: ${data.reason}` : ""}`,
       })
     })
     revalidateAll()

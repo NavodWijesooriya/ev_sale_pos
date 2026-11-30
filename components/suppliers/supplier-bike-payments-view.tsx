@@ -448,7 +448,7 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
       </Card>
 
       {dialog?.kind === "pay" && <PayDialog rows={dialog.rows} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog?.kind === "price" && <PriceDialog row={dialog.row} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.kind === "price" && <PriceDialog row={dialog.row} canEditSoldPrice={overview.canEditSoldPrice} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === "edit" && <EditPaymentDialog row={dialog.row} payment={dialog.payment} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === "void" && <VoidPaymentDialog row={dialog.row} payment={dialog.payment} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === "supplier" && <AssignSupplierDialog row={dialog.row} suppliers={overview.suppliers} onClose={() => setDialog(null)} onDone={done} />}
