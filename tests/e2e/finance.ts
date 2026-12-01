@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test"
+import { db } from "./db"
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -45,4 +46,25 @@ export async function receivePayment(page: Page, o: ReceiveOptions) {
   await dialog.getByRole("button", { name: "Record payment" }).click()
   await expect(page.getByText(/recorded|received/i).first()).toBeVisible()
   await expect(dialog).toBeHidden()
+}
+
+/**
+ * A finance sale can only receive money once its Delivery Order is recorded (DO number, status DO received or later).
+ * The receivables specs are about receiving, not about the DO screens, so they record the DO straight in the database.
+ */
+export async function recordDeliveryOrder(saleId: string) {
+  const sale = await db.sale.findUniqueOrThrow({ where: { id: saleId }, include: { financeCompany: true } })
+  const data = {
+    status: "DO_RECEIVED" as const,
+    doNumber: `E2E-DO-${sale.invoiceNumber}`,
+    doDate: new Date(),
+    financeCompanyId: sale.financeCompanyId,
+    financeCompanyName: sale.financeCompany?.name ?? "E2E Finance",
+    doAmount: sale.financeAmount,
+  }
+  await db.deliveryOrder.upsert({
+    where: { saleId },
+    create: { organizationId: sale.organizationId, saleId, ...data },
+    update: data,
+  })
 }

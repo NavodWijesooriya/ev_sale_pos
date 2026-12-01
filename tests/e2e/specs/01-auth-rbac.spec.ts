@@ -25,19 +25,19 @@ async function financeChildren(page: Page): Promise<string[]> {
 const EXPECTED: Partial<Record<RoleKey, { entries: string[]; finance: string[] | null }>> = {
   owner: {
     entries: [
-      "Dashboard", "Sales Management", "Finance Management", "Customers", "GRN Management", "Supplier Management",
+      "Dashboard", "Sales Management", "Finance Management", "Customers", "Received Documents", "GRN Management", "Supplier Management",
       "Service Management", "Reports", "Settings", "Help Center",
     ],
     // Bank Deposits now lives under Sales Management (see spec 26).
     finance: ["Finance Receivables", "Commission Reports", "Finance Companies", "Insurance Companies"],
   },
   branchManager: {
-    entries: ["Dashboard", "Sales Management", "Finance Management", "Customers", "GRN Management", "Supplier Management", "Reports", "Settings", "Help Center"],
+    entries: ["Dashboard", "Sales Management", "Finance Management", "Customers", "Received Documents", "GRN Management", "Supplier Management", "Reports", "Settings", "Help Center"],
     finance: ["Finance Receivables"],
   },
-  cashier: { entries: ["Dashboard", "Sales Management", "Customers", "Help Center"], finance: null },
-  receivablesStaff: { entries: ["Dashboard", "Finance Management", "Help Center"], finance: ["Finance Receivables"] },
-  noAccessStaff: { entries: ["Dashboard", "Customers", "Help Center"], finance: null },
+  cashier: { entries: ["Dashboard", "Sales Management", "Customers", "Received Documents", "Help Center"], finance: null },
+  receivablesStaff: { entries: ["Dashboard", "Finance Management", "Received Documents", "Help Center"], finance: ["Finance Receivables"] },
+  noAccessStaff: { entries: ["Dashboard", "Customers", "Received Documents", "Help Center"], finance: null },
 }
 
 test.describe("sidebar per role (including the Finance Management grouping)", () => {

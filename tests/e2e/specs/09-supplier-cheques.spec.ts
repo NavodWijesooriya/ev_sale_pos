@@ -1,164 +1,112 @@
-import type { Page } from "@playwright/test"
 import { test, expect, loadFixtures, pageAs } from "../fixtures"
 import { db } from "../db"
-import { paySupplier } from "../supplier"
+import { CHEQUES_URL, balanceOf, bikeRow, chequeRow, findBike, payBike } from "../supplier"
 
 const fx = loadFixtures()
-const G = fx.supplierGrns
-const SUPPLIER = fx.supplier.name
+const B = fx.supplierBikes
 
-async function issueCheque(page: Page, grnKey: string, chequeNumber: string) {
-  await paySupplier(page, {
-    supplierName: SUPPLIER,
-    method: "CHEQUE",
-    amount: 100000,
-    allocations: { [G[grnKey].grnNumber]: 100000 },
-    cheque: { number: chequeNumber, bank: "E2E Bank" },
-  })
-  const cheque = await db.cheque.findFirstOrThrow({
-    where: { organizationId: fx.orgId, chequeNumber },
-    include: { payment: true },
-  })
-  return cheque
-}
+const chequeByNumber = (chequeNumber: string) =>
+  db.supplierBikeCheque.findFirstOrThrow({ where: { organizationId: fx.orgId, chequeNumber }, include: { payments: true } })
 
-async function chequeRow(page: Page, paymentNumber: string, filter = "ACTIVE") {
-  await page.goto("/dashboard/suppliers/cheques")
-  await page.getByLabel("Filter by status").selectOption(filter)
-  return page.getByRole("row").filter({ hasText: paymentNumber })
-}
+const events = async (chequeId: string) =>
+  (await db.supplierBikeChequeEvent.findMany({ where: { chequeId }, orderBy: { createdAt: "asc" } })).map((e) => `${e.fromStatus}>${e.toStatus}`)
 
-/** Wait for the saved status in the database, then reload so the table shows it (the in-page refresh can lag). */
-async function expectStatus(page: Page, chequeId: string, row: ReturnType<Page["getByRole"]>, status: string) {
-  await expect.poll(async () => (await db.cheque.findUniqueOrThrow({ where: { id: chequeId } })).status, { timeout: 90_000 }).toBe(status)
-  await page.reload()
-  // Finished cheques leave the default "Awaiting clearance" list, so show everything.
-  await page.getByLabel("Filter by status").selectOption("ALL")
-  await expect(row).toContainText(status, { timeout: 60_000 })
-}
+const statusOf = async (chequeNumber: string) => (await chequeByNumber(chequeNumber)).status
 
-const events = (chequeId: string) =>
-  db.chequeEvent.findMany({ where: { chequeId }, orderBy: { createdAt: "asc" }, select: { fromStatus: true, toStatus: true } })
-const audits = (action: string) => db.auditLog.count({ where: { organizationId: fx.orgId, action } })
-
-test.describe.serial("supplier cheques", () => {
-  test("lifecycle: Issued -> Presented -> Cleared, with event history and audit entries", async ({ browser }) => {
+test.describe.serial("supplier cheques (bike payments)", () => {
+  test("lifecycle: Issued -> Presented -> Cleared, with history and audit entries", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
-    const cheque = await issueCheque(page, "chequeLife", "CHQ-LIFE-001")
-    // A cheque takes the amount off the GRN as soon as it is issued.
-    expect(cheque.status).toBe("ISSUED")
-    expect(cheque.payment.status).toBe("PENDING")
-    let g = await db.gRN.findUniqueOrThrow({ where: { id: G.chequeLife.id } })
-    expect(g.paymentStatus).toBe("PAID")
-    expect(g.balanceAmount).toBe(0)
+    await payBike(page, B.chequeLife.chassis, { method: "CHEQUE", reference: "CHQ-LIFE-001", bank: "E2E Bank" })
 
-    let row = await chequeRow(page, cheque.payment.paymentNumber)
-    await expect(row).toContainText("ISSUED")
-    await row.getByRole("button", { name: "Presented" }).click()
-    await expectStatus(page, cheque.id, row, "PRESENTED")
+    // A cheque payment counts against the bike as soon as it is issued.
+    const cheque = await chequeByNumber("CHQ-LIFE-001")
+    expect(cheque).toMatchObject({ status: "ISSUED", amount: B.chequeLife.total, bankName: "E2E Bank" })
+    expect(cheque.payments).toHaveLength(1)
+    expect(cheque.payments[0]).toMatchObject({ status: "ACTIVE", method: "CHEQUE", chequeId: cheque.id })
+    expect((await balanceOf(B.chequeLife.chassis)).balance).toBe(0)
 
-    await row.getByRole("button", { name: "Clear" }).click()
-    await page.getByRole("dialog").getByRole("button", { name: "Confirm cleared" }).click()
-    await expectStatus(page, cheque.id, row, "CLEARED")
+    let row = await chequeRow(page, "CHQ-LIFE-001")
+    await expect(row.getByTestId("cheque-status")).toContainText(/issued/i)
+    await row.locator('[data-action="present"]').click()
+    await expect.poll(() => statusOf("CHQ-LIFE-001"), { timeout: 60_000 }).toBe("PRESENTED")
 
-    const done = await db.cheque.findUniqueOrThrow({ where: { id: cheque.id }, include: { payment: true } })
-    expect(done.status).toBe("CLEARED")
+    row = await chequeRow(page, "CHQ-LIFE-001")
+    await expect(row.getByTestId("cheque-status")).toContainText(/presented/i)
+    await row.locator('[data-action="clear"]').click()
+    await expect.poll(() => statusOf("CHQ-LIFE-001"), { timeout: 60_000 }).toBe("CLEARED")
+
+    const done = await chequeByNumber("CHQ-LIFE-001")
     expect(done.clearedAt).not.toBeNull()
-    expect(done.payment.status).toBe("COMPLETED")
-    g = await db.gRN.findUniqueOrThrow({ where: { id: G.chequeLife.id } })
-    expect(g.paymentStatus).toBe("PAID")
-    expect(g.paidAmount).toBe(100000)
-
-    expect(await events(cheque.id)).toEqual([
-      { fromStatus: null, toStatus: "ISSUED" },
-      { fromStatus: "ISSUED", toStatus: "PRESENTED" },
-      { fromStatus: "PRESENTED", toStatus: "CLEARED" },
-    ])
-    expect(await audits("CHEQUE_PRESENTED")).toBe(1)
-    expect(await audits("CHEQUE_CLEARED")).toBe(1)
+    expect(done.payments[0].status).toBe("ACTIVE") // clearing never changes the balance
+    expect((await balanceOf(B.chequeLife.chassis)).balance).toBe(0)
+    expect(await events(done.id)).toEqual(["null>ISSUED", "ISSUED>PRESENTED", "PRESENTED>CLEARED"])
+    expect(await db.auditLog.count({ where: { organizationId: fx.orgId, action: "SUPPLIER_BIKE_CHEQUE_STATUS_CHANGED", entityId: done.id } })).toBe(2)
 
     // Cleared is final: no actions are offered.
-    row = await chequeRow(page, cheque.payment.paymentNumber, "ALL")
-    await expect(row).toContainText("CLEARED")
-    await expect(row.getByRole("button")).toHaveCount(0)
+    row = await chequeRow(page, "CHQ-LIFE-001")
+    await expect(row.getByTestId("cheque-status")).toContainText(/cleared/i)
+    await expect(row.locator("[data-action]")).toHaveCount(0)
+
+    // A payment made by cheque is changed through the cheque, never edited or voided by hand.
+    const bike = await findBike(page, B.chequeLife.chassis)
+    await bike.getByRole("button", { name: `Payment history of ${B.chequeLife.chassis}` }).click()
+    await expect(page.getByText("change it through the cheque")).toBeVisible()
+    await expect(page.getByRole("button", { name: "Void", exact: true })).toHaveCount(0)
     await close()
   })
 
-  test("bounced: the payment is reversed exactly once and a second attempt changes nothing", async ({ browser }) => {
+  test("cancelled: the payment is voided and the bike owes the full amount again", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
-    const cheque = await issueCheque(page, "chequeBounce", "CHQ-BNC-001")
-    expect((await db.gRN.findUniqueOrThrow({ where: { id: G.chequeBounce.id } })).paymentStatus).toBe("PAID")
+    await payBike(page, B.chequeCancel.chassis, { method: "CHEQUE", reference: "CHQ-CAN-001", bank: "E2E Bank" })
+    expect((await balanceOf(B.chequeCancel.chassis)).balance).toBe(0)
 
-    const row = await chequeRow(page, cheque.payment.paymentNumber)
-    await row.getByRole("button", { name: "Bounced" }).click()
+    const row = await chequeRow(page, "CHQ-CAN-001")
+    await row.locator('[data-action="cancel"]').click()
     const dialog = page.getByRole("dialog")
-    await dialog.getByLabel("Reason (optional)").fill("Insufficient funds")
-    await dialog.getByRole("button", { name: "Confirm bounced" }).click()
-    await expectStatus(page, cheque.id, row, "BOUNCED")
+    await expect(dialog.getByTestId("confirm-cheque-change")).toBeDisabled() // a reason is required
+    await dialog.locator("#ch-reason").fill("Cheque written in error")
+    await dialog.getByTestId("confirm-cheque-change").click()
+    await expect.poll(() => statusOf("CHQ-CAN-001"), { timeout: 60_000 }).toBe("CANCELLED")
 
-    const bounced = await db.cheque.findUniqueOrThrow({ where: { id: cheque.id }, include: { payment: true } })
-    expect(bounced.status).toBe("BOUNCED")
-    expect(bounced.bounceReason).toBe("Insufficient funds")
-    expect(bounced.payment.status).toBe("REVERSED")
-    const g = await db.gRN.findUniqueOrThrow({ where: { id: G.chequeBounce.id } })
-    expect(g.paymentStatus).toBe("UNPAID")
-    expect(g.paidAmount).toBe(0)
-    expect(g.balanceAmount).toBe(100000)
+    const cancelled = await chequeByNumber("CHQ-CAN-001")
+    expect(cancelled.statusReason).toBe("Cheque written in error")
+    expect(cancelled.payments[0].status).toBe("VOIDED")
+    expect(await balanceOf(B.chequeCancel.chassis)).toEqual({ total: B.chequeCancel.total, paid: 0, balance: B.chequeCancel.total })
+    expect(await events(cancelled.id)).toEqual(["null>ISSUED", "ISSUED>CANCELLED"])
 
-    // No second bounce is possible: no buttons, and nothing moves after a reload.
-    await page.reload()
-    await expect(row.getByRole("button")).toHaveCount(0)
-    const again = await db.gRN.findUniqueOrThrow({ where: { id: G.chequeBounce.id } })
-    expect(again.paidAmount).toBe(0)
-    expect(again.balanceAmount).toBe(100000)
-
-    expect(await events(cheque.id)).toEqual([
-      { fromStatus: null, toStatus: "ISSUED" },
-      { fromStatus: "ISSUED", toStatus: "BOUNCED" },
-    ])
-    expect(await audits("CHEQUE_BOUNCED")).toBe(1)
+    await findBike(page, B.chequeCancel.chassis)
+    await expect(bikeRow(page, B.chequeCancel.chassis).getByTestId("cheque-flag")).toContainText("Cheque cancelled")
     await close()
   })
 
-  test("cancelled: the payment is reversed and balances are back where they started", async ({ browser }) => {
-    const before = await db.gRN.aggregate({
-      where: { organizationId: fx.orgId, supplierId: fx.supplier.id },
-      _sum: { paidAmount: true, balanceAmount: true },
-    })
+  test("a cheque number already issued to the supplier on the same bank is refused", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
-    const cheque = await issueCheque(page, "chequeCancel", "CHQ-CAN-001")
-    const mid = await db.gRN.aggregate({
-      where: { organizationId: fx.orgId, supplierId: fx.supplier.id },
-      _sum: { paidAmount: true },
-    })
-    expect(mid._sum.paidAmount).toBe((before._sum.paidAmount ?? 0) + 100000)
-
-    const row = await chequeRow(page, cheque.payment.paymentNumber)
-    await row.getByRole("button", { name: "Cancel", exact: true }).click()
-    await page.getByRole("dialog").getByRole("button", { name: "Cancel cheque" }).click()
-    await expectStatus(page, cheque.id, row, "CANCELLED")
-
-    const cancelled = await db.cheque.findUniqueOrThrow({ where: { id: cheque.id }, include: { payment: true } })
-    expect(cancelled.status).toBe("CANCELLED")
-    expect(cancelled.payment.status).toBe("REVERSED")
-    const g = await db.gRN.findUniqueOrThrow({ where: { id: G.chequeCancel.id } })
-    expect(g.paymentStatus).toBe("UNPAID")
-    expect(g.balanceAmount).toBe(100000)
-
-    const after = await db.gRN.aggregate({
-      where: { organizationId: fx.orgId, supplierId: fx.supplier.id },
-      _sum: { paidAmount: true, balanceAmount: true },
-    })
-    expect(after._sum.paidAmount).toBe(before._sum.paidAmount)
-    expect(after._sum.balanceAmount).toBe(before._sum.balanceAmount)
-    expect(await audits("CHEQUE_CANCELLED")).toBe(1)
+    const before = await db.supplierBikeCheque.count({ where: { organizationId: fx.orgId } })
+    // CHQ-LIFE-001 (E2E Bank) was cleared above; reusing it must fail and leave no payment behind.
+    const row = await findBike(page, B.advance.chassis)
+    await row.getByRole("button", { name: "Pay", exact: true }).click()
+    const dialog = page.getByRole("dialog", { name: "Pay supplier" })
+    await dialog.locator("#sbp-method").selectOption("CHEQUE")
+    await dialog.locator("#sbp-ref").fill("CHQ-LIFE-001")
+    await dialog.locator("#sbp-bank").fill("E2E Bank")
+    await dialog.locator("#sbp-advance").check()
+    await dialog.getByRole("button", { name: "Record payment" }).click()
+    await expect(page.getByText(/already issued to this supplier/i).first()).toBeVisible({ timeout: 60_000 })
+    await expect(dialog).toBeVisible()
+    expect(await db.supplierBikeCheque.count({ where: { organizationId: fx.orgId } })).toBe(before)
     await close()
   })
 
-  test("a user without MANAGE_CHEQUES cannot see or open the cheque screen", async ({ browser }) => {
-    const { page, close } = await pageAs(browser, "cashier")
-    await page.goto("/dashboard/suppliers/cheques")
-    await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).not.toBe("/dashboard/suppliers/cheques")
-    await close()
+  test("only people with the supplier-payment permission can open Cheque Management", async ({ browser }) => {
+    for (const role of ["cashier", "supplierViewer"] as const) {
+      const { page, close } = await pageAs(browser, role)
+      await page.goto(CHEQUES_URL)
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).not.toBe(CHEQUES_URL)
+      await close()
+    }
+    const manager = await pageAs(browser, "branchManager")
+    await manager.page.goto(CHEQUES_URL)
+    await expect(manager.page.getByRole("heading", { name: "Cheque Management" })).toBeVisible({ timeout: 60_000 })
+    await manager.close()
   })
 })
