@@ -31,12 +31,12 @@ if (!args.slug || !args.dir) {
   process.exit(1)
 }
 
-/** Where the scooter is (centre, in source pixels of the 2576-wide originals) so the mobile square crop keeps it in view. */
+/** Where the scooter is: centerX in source pixels of the 2576-wide originals (mobile square crop), focalX/Y in percent (desktop crop). */
 const HEROES = [
-  { file: "hero-1-ride.jpg", centerX: 1316, alt: "A rider in a black helmet and jacket on a grey electric scooter along a seaside road at sunset." },
-  { file: "hero-2-studio.jpg", centerX: 1303, alt: "A grey electric scooter with its headlight on, standing in a dark, misty studio." },
-  { file: "hero-3-galleface.jpg", centerX: 1800, alt: "A dark grey electric scooter parked on a seafront promenade at sunset, with the city skyline in the distance." },
-  { file: "hero-4-hills.jpg", centerX: 1948, alt: "A red electric scooter on a winding road through misty green tea hills." },
+  { file: "hero-1-ride.jpg", centerX: 1316, focalX: 52, focalY: 65, alt: "A rider in a black helmet and jacket on a grey electric scooter along a seaside road at sunset." },
+  { file: "hero-2-studio.jpg", centerX: 1303, focalX: 50, focalY: 60, alt: "A grey electric scooter with its headlight on, standing in a dark, misty studio." },
+  { file: "hero-3-galleface.jpg", centerX: 1800, focalX: 70, focalY: 75, alt: "A dark grey electric scooter parked on a seafront promenade at sunset, with the city skyline in the distance." },
+  { file: "hero-4-hills.jpg", centerX: 1948, focalX: 76, focalY: 75, alt: "A red electric scooter on a winding road through misty green tea hills." },
 ]
 const SLIDE_TEXT = [
   { headline: "Ride the future of Sri Lanka.", subline: "Silent, smart electric scooters — now at Jayakodi Motors.", cta1Label: "Book a test ride", cta1Href: "", cta2Label: "Explore models", cta2Href: "#models" },
@@ -99,7 +99,7 @@ for (const [i, hero] of HEROES.entries()) {
   const square = await sharp(input).rotate().extract({ left, top: 0, width: side, height: side }).resize(1200, 1200).webp({ quality: QUALITY }).toBuffer()
   const imageUrl = await store(`hero-${i + 1}`, await webp(input, 2400))
   const mobileImageUrl = await store(`hero-${i + 1}-mobile`, square)
-  heroSlides.push({ id: `hero-${i + 1}`, imageUrl, mobileImageUrl, alt: hero.alt, ...SLIDE_TEXT[i] })
+  heroSlides.push({ id: `hero-${i + 1}`, imageUrl, mobileImageUrl, alt: hero.alt, focalX: hero.focalX, focalY: hero.focalY, ...SLIDE_TEXT[i] })
 }
 
 const spotlightUrl = await store("spotlight", await webp(await source(SPOTLIGHT.file), 1600))

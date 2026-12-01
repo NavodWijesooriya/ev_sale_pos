@@ -35,6 +35,7 @@ export default async function SiteHomePage({ params }: PageProps) {
       <HeroCarousel
         slides={site.heroSlides}
         base={base}
+        intervalSeconds={site.heroIntervalSeconds}
         fallbackHeadline={site.businessName}
         fallbackSubline={site.tagline || "Electric bikes and scooters. Honest prices. Easy finance."}
       />

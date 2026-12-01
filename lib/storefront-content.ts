@@ -7,6 +7,10 @@ import { z } from "zod"
  */
 
 export const MAX_HERO_SLIDES = 6
+/** How long each hero slide stays on screen unless the owner changes it in Settings → Website. */
+export const DEFAULT_HERO_INTERVAL_SECONDS = 4
+export const MIN_HERO_INTERVAL_SECONDS = 2
+export const MAX_HERO_INTERVAL_SECONDS = 20
 export const MAX_WHY_US = 4
 export const MAX_GALLERY_IMAGES = 8
 
@@ -29,6 +33,9 @@ export const heroSlideSchema = z.object({
   mobileImageUrl: imageUrl,
   /** Describes the scene for screen readers (not shown). */
   alt: text(160).default(""),
+  /** Where the subject sits in the photo (percent from the left / top), used when a screen shape forces a crop. */
+  focalX: z.number().min(0).max(100).default(50),
+  focalY: z.number().min(0).max(100).default(50),
   headline: text(90),
   subline: text(200),
   cta1Label: text(30),
@@ -88,6 +95,7 @@ export const storefrontContentSchema = z.object({
   spotlight: spotlightSchema,
   whyUs: z.array(whyUsPointSchema).max(MAX_WHY_US),
   socialLinks: socialLinksSchema,
+  heroIntervalSeconds: z.number().min(MIN_HERO_INTERVAL_SECONDS).max(MAX_HERO_INTERVAL_SECONDS),
   emiRatePercent: z.number().min(0).max(60),
   emiTermMonths: z.number().int().min(6).max(120),
 })

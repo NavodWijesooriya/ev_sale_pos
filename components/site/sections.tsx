@@ -159,28 +159,36 @@ export function CompareModels({ models }: { models: PublicModel[] }) {
 export function FeatureSpotlight({ spotlight, base }: { spotlight: Spotlight; base: string }) {
   if (!spotlight.enabled || !spotlight.headline) return null
   const href = spotlight.ctaHref.startsWith("#") ? `${base}/${spotlight.ctaHref}` : spotlight.ctaHref
+  const hasMedia = Boolean(spotlight.imageUrl || spotlight.videoUrl)
+  // Below 1024px: photo on top (4:3, framed on the bottom-right where the vehicle usually is), text underneath.
+  // From 1024px: the section takes the photo's own 16:9 shape, so nothing is cropped, with the text over its left side.
+  const mediaClass = "absolute inset-0 size-full object-cover object-[75%_85%]"
   return (
-    <section aria-labelledby="spotlight-title" className="relative isolate overflow-hidden bg-neutral-950 text-white">
-      <div className="relative min-h-[34rem] sm:min-h-[40rem]">
-        {spotlight.videoUrl ? (
-          <video className="absolute inset-0 size-full object-cover motion-reduce:hidden" src={spotlight.videoUrl} poster={spotlight.imageUrl || undefined} autoPlay muted loop playsInline preload="none" aria-hidden />
-        ) : null}
-        {spotlight.imageUrl ? (
-          <Image src={spotlight.imageUrl} alt={spotlight.imageAlt} fill sizes="100vw" className={`object-cover ${spotlight.videoUrl ? "hidden motion-reduce:block" : ""}`} />
-        ) : (
-          !spotlight.videoUrl && <div className="absolute inset-0 bg-[radial-gradient(100%_100%_at_20%_100%,color-mix(in_oklab,var(--sf-accent)_50%,#0a0a0a)_0%,#0a0a0a_70%)]" aria-hidden />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/20" aria-hidden />
-        <div className="relative mx-auto flex min-h-[34rem] max-w-7xl flex-col justify-end px-5 py-16 sm:min-h-[40rem] sm:px-8 sm:py-24">
-          <Reveal className="max-w-2xl">
-            <h2 id="spotlight-title" className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">{spotlight.headline}</h2>
-            {spotlight.text && <p className="mt-5 text-pretty text-base text-white/90 sm:text-lg">{spotlight.text}</p>}
-            {spotlight.ctaLabel && spotlight.ctaHref && (
-              <a href={href} className="mt-8 inline-flex items-center gap-2 rounded-full bg-white px-7 py-3.5 text-sm font-semibold text-neutral-950 transition hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
-                {spotlight.ctaLabel} <ArrowRight className="size-4" aria-hidden />
-              </a>
-            )}
-          </Reveal>
+    <section aria-labelledby="spotlight-title" className="bg-neutral-950 text-white">
+      <div className="lg:relative lg:aspect-[2576/1438]">
+        <div className="relative aspect-[4/3] w-full overflow-hidden sm:aspect-[16/9] lg:absolute lg:inset-0 lg:aspect-auto">
+          {spotlight.videoUrl ? (
+            <video className={`${mediaClass} motion-reduce:hidden`} src={spotlight.videoUrl} poster={spotlight.imageUrl || undefined} autoPlay muted loop playsInline preload="none" aria-hidden />
+          ) : null}
+          {spotlight.imageUrl ? (
+            <Image src={spotlight.imageUrl} alt={spotlight.imageAlt} fill sizes="100vw" quality={80} className={`${mediaClass} ${spotlight.videoUrl ? "hidden motion-reduce:block" : ""}`} />
+          ) : (
+            !spotlight.videoUrl && <div className="absolute inset-0 bg-[radial-gradient(100%_100%_at_20%_100%,color-mix(in_oklab,var(--sf-accent)_50%,#0a0a0a)_0%,#0a0a0a_70%)]" aria-hidden />
+          )}
+          {hasMedia && <div className="absolute inset-0 hidden bg-gradient-to-r from-black/65 via-black/25 to-transparent lg:block" aria-hidden />}
+        </div>
+        <div className="relative px-5 py-12 sm:px-8 sm:py-14 lg:absolute lg:inset-0 lg:flex lg:items-center lg:p-0">
+          <div className="mx-auto w-full max-w-7xl lg:px-8">
+            <Reveal className="max-w-xl lg:max-w-md xl:max-w-lg">
+              <h2 id="spotlight-title" className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl xl:text-6xl">{spotlight.headline}</h2>
+              {spotlight.text && <p className="mt-5 text-pretty text-base text-white/90 sm:text-lg">{spotlight.text}</p>}
+              {spotlight.ctaLabel && spotlight.ctaHref && (
+                <a href={href} className="mt-8 inline-flex items-center gap-2 rounded-full bg-white px-7 py-3.5 text-sm font-semibold text-neutral-950 transition hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+                  {spotlight.ctaLabel} <ArrowRight className="size-4" aria-hidden />
+                </a>
+              )}
+            </Reveal>
+          </div>
         </div>
       </div>
     </section>
@@ -193,7 +201,7 @@ const WHY_ICONS: Record<WhyUsIcon, LucideIcon> = { finance: Landmark, rmv: FileC
 function SectionBanner({ image }: { image: { url: string; alt: string } }) {
   if (!image.url) return null
   return (
-    <Reveal className="relative mt-12 aspect-[16/10] overflow-hidden rounded-3xl bg-neutral-100 sm:aspect-[21/9]">
+    <Reveal className="relative mt-12 aspect-[2576/1438] overflow-hidden rounded-3xl bg-neutral-100">
       <Image src={image.url} alt={image.alt} fill sizes="(min-width: 1280px) 1216px, calc(100vw - 2.5rem)" quality={80} className="object-cover" />
     </Reveal>
   )

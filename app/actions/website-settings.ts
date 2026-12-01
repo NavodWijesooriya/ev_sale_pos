@@ -5,6 +5,7 @@ import { z } from "zod"
 import { requireOwner } from "@/lib/authorize"
 import { prisma } from "@/lib/prisma"
 import {
+  DEFAULT_HERO_INTERVAL_SECONDS,
   MAX_GALLERY_IMAGES,
   parseHeroSlides,
   parseSectionImages,
@@ -81,6 +82,7 @@ export async function getWebsiteSettings(): Promise<WebsiteSettingsData> {
       whyUs: parseWhyUs(s?.whyUs),
       socialLinks: parseSocialLinks(s?.socialLinks),
       sectionImages: parseSectionImages(s?.sectionImages),
+      heroIntervalSeconds: s?.heroIntervalSeconds ?? DEFAULT_HERO_INTERVAL_SECONDS,
       emiRatePercent: s?.emiRatePercent ?? 12,
       emiTermMonths: s?.emiTermMonths ?? 48,
     },
@@ -130,6 +132,7 @@ export async function saveWebsiteContent(input: { logoUrl: string; content: Stor
       whyUs: content.whyUs,
       socialLinks: content.socialLinks,
       sectionImages: content.sectionImages,
+      heroIntervalSeconds: Math.round(content.heroIntervalSeconds),
       emiRatePercent: content.emiRatePercent,
       emiTermMonths: content.emiTermMonths,
     }

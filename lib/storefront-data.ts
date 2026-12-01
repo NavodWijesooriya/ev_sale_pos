@@ -3,6 +3,7 @@ import { VehicleStatus } from "@prisma/client"
 import { getHostContext } from "@/lib/host-tenant"
 import { prisma } from "@/lib/prisma"
 import {
+  DEFAULT_HERO_INTERVAL_SECONDS,
   estimateMonthlyInstalment,
   parseHeroSlides,
   parseSectionImages,
@@ -62,6 +63,7 @@ export interface StorefrontData {
   sectionImages: SectionImages
   whyUs: WhyUsPoint[]
   social: SocialLinks
+  heroIntervalSeconds: number
   emiRatePercent: number
   emiTermMonths: number
   models: PublicModel[]
@@ -134,6 +136,7 @@ export const getStorefront = cache(async (rawSlug: string): Promise<StorefrontDa
     sectionImages: parseSectionImages(settings?.sectionImages),
     whyUs: parseWhyUs(settings?.whyUs),
     social: parseSocialLinks(settings?.socialLinks),
+    heroIntervalSeconds: settings?.heroIntervalSeconds ?? DEFAULT_HERO_INTERVAL_SECONDS,
     emiRatePercent,
     emiTermMonths,
     suspended: org.subscriptionStatus === "Suspended",

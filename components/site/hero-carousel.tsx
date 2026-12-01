@@ -3,7 +3,7 @@
 import * as React from "react"
 import { getImageProps } from "next/image"
 import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react"
-import type { HeroSlide } from "@/lib/storefront-content"
+import { DEFAULT_HERO_INTERVAL_SECONDS, type HeroSlide } from "@/lib/storefront-content"
 import { LeadButton } from "@/components/site/lead-dialog"
 
 function subscribeReducedMotion(onChange: () => void) {
@@ -12,7 +12,6 @@ function subscribeReducedMotion(onChange: () => void) {
   return () => query.removeEventListener("change", onChange)
 }
 
-const AUTO_MS = 6500
 const SWIPE_PX = 50
 
 /** Desktop and mobile versions of a slide photo, chosen by the browser with <picture> (only the matching file downloads). */
@@ -26,10 +25,15 @@ function SlideImage({ slide, priority }: { slide: HeroSlide; priority: boolean }
   const { srcSet: mobileSrcSet, ...imgProps } = mobile.props
   return (
     <picture>
-      <source media="(min-width: 768px)" srcSet={desktop.props.srcSet} />
-      <source media="(max-width: 767px)" srcSet={mobileSrcSet} />
+      <source media="(min-width: 1024px)" srcSet={desktop.props.srcSet} />
+      <source media="(max-width: 1023px)" srcSet={mobileSrcSet} />
       {/* The browser picks the source above; this <img> carries next/image's lazy / priority attributes and the alt text. */}
-      <img {...imgProps} alt={slide.alt} className="absolute inset-0 size-full object-cover" />
+      <img
+        {...imgProps}
+        alt={slide.alt}
+        style={{ ...imgProps.style, objectPosition: `${slide.focalX}% ${slide.focalY}%` }}
+        className="absolute inset-0 size-full object-cover"
+      />
     </picture>
   )
 }
@@ -58,18 +62,21 @@ function SlideCta({ base, label, href, primary }: { base: string; label: string;
 export function HeroCarousel({
   slides,
   base,
+  intervalSeconds = DEFAULT_HERO_INTERVAL_SECONDS,
   fallbackHeadline,
   fallbackSubline,
 }: {
   slides: HeroSlide[]
   base: string
+  /** Seconds each slide stays (Settings → Website). */
+  intervalSeconds?: number
   fallbackHeadline: string
   fallbackSubline: string
 }) {
   const items: HeroSlide[] =
     slides.length > 0
       ? slides
-      : [{ id: "default", imageUrl: "", mobileImageUrl: "", alt: "", headline: fallbackHeadline, subline: fallbackSubline, cta1Label: "Book a test ride", cta1Href: "", cta2Label: "Explore models", cta2Href: "#models" }]
+      : [{ id: "default", imageUrl: "", mobileImageUrl: "", alt: "", focalX: 50, focalY: 50, headline: fallbackHeadline, subline: fallbackSubline, cta1Label: "Book a test ride", cta1Href: "", cta2Label: "Explore models", cta2Href: "#models" }]
 
   const [index, setIndex] = React.useState(0)
   const [hovering, setHovering] = React.useState(false)
@@ -82,9 +89,9 @@ export function HeroCarousel({
   const paused = hovering || userPaused || reduced || count < 2
   React.useEffect(() => {
     if (paused) return
-    const timer = window.setTimeout(() => setIndex((i) => (i + 1) % count), AUTO_MS)
+    const timer = window.setTimeout(() => setIndex((i) => (i + 1) % count), intervalSeconds * 1000)
     return () => window.clearTimeout(timer)
-  }, [paused, index, count])
+  }, [paused, index, count, intervalSeconds])
 
   const go = (next: number) => setIndex((next + count) % count)
 
@@ -116,10 +123,10 @@ export function HeroCarousel({
             aria-roledescription="slide"
             aria-label={`${i + 1} of ${count}`}
             aria-hidden={!isActive}
-            className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-1000 ease-in-out motion-reduce:transition-none md:relative md:block md:h-[92svh] md:min-h-[34rem] ${isActive ? "z-10 opacity-100" : "pointer-events-none opacity-0"}`}
+            className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-[600ms] ease-in-out motion-reduce:transition-none lg:relative lg:block lg:aspect-[2576/1438] lg:max-h-[100svh] lg:min-h-[32rem] ${isActive ? "z-10 opacity-100" : "pointer-events-none opacity-0"}`}
           >
             {/* Photo */}
-            <div className="relative aspect-square w-full shrink-0 overflow-hidden md:absolute md:inset-0 md:aspect-auto">
+            <div className="relative aspect-square w-full shrink-0 overflow-hidden lg:absolute lg:inset-0 lg:aspect-auto">
               {slide.imageUrl || slide.mobileImageUrl ? (
                 <SlideImage slide={slide} priority={i === 0} />
               ) : (
@@ -129,19 +136,19 @@ export function HeroCarousel({
               )}
               {/* Dark strip under the header, and (tablet up) the soft left gradient behind the text. */}
               <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/55 to-transparent" aria-hidden />
-              <div className="absolute inset-0 hidden bg-gradient-to-r from-black/70 via-black/30 to-transparent md:block" aria-hidden />
-              <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-neutral-950 to-transparent md:hidden" aria-hidden />
+              <div className="absolute inset-0 hidden bg-gradient-to-r from-black/70 via-black/30 to-transparent lg:block" aria-hidden />
+              <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-neutral-950 to-transparent lg:hidden" aria-hidden />
             </div>
 
             {/* Text */}
-            <div className="relative flex-1 bg-neutral-950 px-5 pb-20 pt-2 sm:px-8 md:absolute md:inset-0 md:flex md:items-center md:bg-transparent md:p-0">
-              <div className="mx-auto w-full max-w-7xl md:px-8">
-                <div className="max-w-xl lg:max-w-2xl">
+            <div className="relative flex-1 bg-neutral-950 px-5 pb-20 pt-2 sm:px-8 lg:absolute lg:inset-0 lg:flex lg:items-center lg:bg-transparent lg:p-0">
+              <div className="mx-auto w-full max-w-7xl lg:px-8">
+                <div className="max-w-xl lg:max-w-md xl:max-w-xl 2xl:max-w-2xl">
                   {slide.headline && (
-                    <h1 className="text-balance text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl xl:text-7xl">{slide.headline}</h1>
+                    <h1 className="text-balance text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl xl:text-6xl 2xl:text-7xl">{slide.headline}</h1>
                   )}
-                  {slide.subline && <p className="mt-4 max-w-md text-pretty text-base text-white/90 sm:text-lg md:mt-5">{slide.subline}</p>}
-                  <div className="mt-7 flex flex-wrap gap-3 md:mt-8">
+                  {slide.subline && <p className="mt-4 max-w-md text-pretty text-base text-white/90 sm:text-lg lg:mt-5">{slide.subline}</p>}
+                  <div className="mt-7 flex flex-wrap gap-3 lg:mt-8">
                     <SlideCta base={base} label={slide.cta1Label} href={slide.cta1Href} primary />
                     <SlideCta base={base} label={slide.cta2Label} href={slide.cta2Href} primary={false} />
                   </div>
@@ -153,7 +160,7 @@ export function HeroCarousel({
       })}
 
       {count > 1 && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 mx-auto flex max-w-7xl items-center justify-between px-5 sm:px-8 md:bottom-6">
+        <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 mx-auto flex max-w-7xl items-center justify-between px-5 sm:px-8 lg:bottom-6">
           <div className="pointer-events-auto flex items-center gap-2">
             {items.map((slide, i) => (
               <button
