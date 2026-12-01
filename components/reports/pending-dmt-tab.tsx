@@ -55,10 +55,10 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
       if (!matchesSearch) return false
 
       if (filterMissing === "all") return true
-      if (filterMissing === "mta2") return !reg.hasMTA2
       if (filterMissing === "nic") return !reg.hasNIC
-      if (filterMissing === "photos") return !reg.hasPhotos
-      if (filterMissing === "tin") return !reg.hasTIN
+      if (filterMissing === "photos") return !reg.hasPassportPhotos
+      if (filterMissing === "mta2") return !reg.hasMTA2
+      if (filterMissing === "fulldocs") return !reg.hasFullDocsSigned
       if (filterMissing === "complete") return reg.missingDocuments.length === 0
       return true
     })
@@ -73,17 +73,7 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
             className="bg-primary/15 text-primary border-primary/30 text-xs font-semibold gap-1"
           >
             <Clock className="h-3 w-3 shrink-0" />
-            At DMT Office
-          </Badge>
-        )
-      case "DocumentsCollected":
-        return (
-          <Badge
-            variant="outline"
-            className="bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30 text-xs font-semibold gap-1"
-          >
-            <FileCheck2 className="h-3 w-3 shrink-0" />
-            Docs Ready
+            Documents in, with RMV
           </Badge>
         )
       default:
@@ -124,7 +114,7 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
           <CardContent className="p-4 space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-red-600 dark:text-red-400 uppercase tracking-wider">
-                Missing MTA2
+                Missing MTA-2 (signed)
               </span>
               <FileText className="h-4 w-4 text-red-500" />
             </div>
@@ -133,7 +123,7 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
               <span className="text-xs font-normal text-muted-foreground">forms</span>
             </div>
             <p className="text-[11px] text-red-600/80 dark:text-red-400/80">
-              Transfer document required
+              Signed form required
             </p>
           </CardContent>
         </Card>
@@ -143,7 +133,7 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
           <CardContent className="p-4 space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-orange-600 dark:text-orange-400 uppercase tracking-wider">
-                Missing NIC
+                Missing NIC / Passport
               </span>
               <User className="h-4 w-4 text-orange-500" />
             </div>
@@ -162,16 +152,16 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
           <CardContent className="p-4 space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
-                Photos / TIN
+                Photos / full docs
               </span>
               <ShieldAlert className="h-4 w-4 text-amber-500" />
             </div>
             <div className="text-2xl font-black text-amber-600 dark:text-amber-400 font-mono">
-              {data.summary.missingPhotosCount + data.summary.missingTINCount}{" "}
+              {data.summary.missingPassportPhotosCount + data.summary.missingFullDocsCount}{" "}
               <span className="text-xs font-normal text-muted-foreground">items</span>
             </div>
             <p className="text-[11px] text-amber-600/80 dark:text-amber-400/80">
-              Tax / photo compliance
+              2 photos and the signed full documents
             </p>
           </CardContent>
         </Card>
@@ -190,7 +180,7 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
               <span className="text-xs font-normal text-muted-foreground">submitted</span>
             </div>
             <p className="text-[11px] text-primary-foreground/80 dark:text-purple-400/80">
-              Awaiting plate assignment
+              All 4 documents in, awaiting RMV steps
             </p>
           </CardContent>
         </Card>
@@ -214,10 +204,10 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: "all", label: "All Pending" },
-                { id: "mta2", label: "Missing MTA2" },
-                { id: "nic", label: "Missing NIC" },
-                { id: "photos", label: "Missing Photos" },
-                { id: "tin", label: "Missing TIN" },
+                { id: "nic", label: "Missing NIC / Passport" },
+                { id: "photos", label: "Missing 2 photos" },
+                { id: "mta2", label: "Missing MTA-2 signed" },
+                { id: "fulldocs", label: "Missing full docs signed" },
                 { id: "complete", label: "Docs Ready" },
               ].map((btn) => (
                 <Button

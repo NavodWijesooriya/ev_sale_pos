@@ -15,7 +15,8 @@ import { recordAudit } from "@/lib/audit"
 import { getAuthSession, type AuthSessionUser } from "@/lib/auth"
 import { requireAnyPermission, requirePermission, type AuthorizedUser } from "@/lib/authorize"
 import { parseDateKey } from "@/lib/dates"
-import { applyDmtPatch } from "@/lib/dmt-server"
+import { applyDmtPatch, refreshDmtStatus } from "@/lib/dmt-server"
+import { dmtStateOf } from "@/lib/dmt"
 import {
   CLAIM_CHECKLIST,
   canOverrideDoDelivery,
@@ -826,17 +827,94 @@ export async function getSaleDocuments(saleId: string): Promise<Result<{ data: S
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The RMV checklist (one flow): documents -> submitted -> registration no. -> plate -> CR -> handed over.
+// Every step goes through applyDmtPatch, which holds the rules, derives the status and audits. Errors are returned
+// (never only logged) so the checklist can show them.
+// ---------------------------------------------------------------------------------------------
+
+type DmtUser = AuthSessionUser & { organizationId: string }
+
+const documentsSchema = z.object({
+  saleId: z.string().trim().min(1),
+  hasNIC: z.boolean().optional(),
+  hasPassportPhotos: z.boolean().optional(),
+  hasMTA2: z.boolean().optional(),
+  hasFullDocsSigned: z.boolean().optional(),
+})
+
+/** Step 1: tick or untick the required documents. */
+export async function updateRmvDocuments(input: z.infer<typeof documentsSchema>): Promise<Result> {
+  try {
+    const user = await requirePermission("MANAGE_DOCUMENTS")
+    const { saleId, ...flags } = documentsSchema.parse(input)
+    const sale = await loadSale(prisma, user, saleId)
+    await applyDmtPatch(user as DmtUser, sale.id, flags)
+    revalidateDocs(sale.id)
+    return { success: true, message: "Documents updated." }
+  } catch (error) {
+    console.error("updateRmvDocuments error:", error)
+    return fail(error, "Could not update the documents.")
+  }
+}
+
+const submitSchema = z.object({
+  saleId: z.string().trim().min(1),
+  submitted: z.boolean(),
+  submittedAt: z.string().trim().optional(),
+})
+
+/** Step 2: the documents were handed in to RMV on a date (or undo it). */
+export async function setRmvSubmitted(input: z.infer<typeof submitSchema>): Promise<Result> {
+  try {
+    const user = await requirePermission("MANAGE_DOCUMENTS")
+    const data = submitSchema.parse(input)
+    const sale = await loadSale(prisma, user, data.saleId)
+    const submittedAt = data.submitted ? parseDay(data.submittedAt, "submission date") : undefined
+    await applyDmtPatch(user as DmtUser, sale.id, { rmvSubmitted: data.submitted, rmvSubmittedAt: submittedAt })
+    revalidateDocs(sale.id)
+    return { success: true, message: data.submitted ? "Marked as submitted to RMV." : "RMV submission undone." }
+  } catch (error) {
+    console.error("setRmvSubmitted error:", error)
+    return fail(error, "Could not update the RMV submission.")
+  }
+}
+
+const regNoSchema = z.object({
+  saleId: z.string().trim().min(1),
+  registrationNumber: z.string().trim().max(30, "The registration number is too long.").optional().or(z.literal("")),
+})
+
+/** Step 3: the registration number RMV gave (blank clears it while nothing later depends on it). */
+export async function saveRmvRegistrationNumber(input: z.infer<typeof regNoSchema>): Promise<Result> {
+  try {
+    const user = await requirePermission("MANAGE_DOCUMENTS")
+    const data = regNoSchema.parse(input)
+    const sale = await loadSale(prisma, user, data.saleId)
+    if (!sale.dmtRegistration?.rmvSubmittedAt) throw new Error("Submit the documents to RMV before entering the registration number.")
+    await applyDmtPatch(user as DmtUser, sale.id, { registrationNumber: data.registrationNumber ?? "" })
+    revalidateDocs(sale.id)
+    return { success: true, message: data.registrationNumber ? "Registration number saved." : "Registration number cleared." }
+  } catch (error) {
+    console.error("saveRmvRegistrationNumber error:", error)
+    return fail(error, "Could not save the registration number.")
+  }
+}
+
 const receivedSchema = z.object({
   saleId: z.string().trim().min(1),
   document: z.enum(["CR", "PLATE"]),
   receivedAt: z.string().trim().min(1, "Enter the date received."),
   registrationNumber: z.string().trim().max(30).optional().or(z.literal("")),
+  /** The documents were not submitted yet: submit them on this date as part of recording the receipt. */
+  alsoSubmittedAt: z.string().trim().optional().or(z.literal("")),
 })
 export type RmvReceivedInput = z.infer<typeof receivedSchema>
 
 /**
- * Records that the registration certificate (CR) or the number plate came back from RMV, with its date.
- * It goes through the existing DMT workflow rules, so it is refused until the documents were submitted to RMV.
+ * Steps 4 and 5: the number plate / the registration certificate came back from RMV. The registration number is required.
+ * If the documents were never marked as submitted, "alsoSubmittedAt" submits them in the same step (only possible once all
+ * four documents are in). The plate comes before the certificate.
  */
 export async function recordRmvReceived(input: RmvReceivedInput): Promise<Result> {
   try {
@@ -844,11 +922,16 @@ export async function recordRmvReceived(input: RmvReceivedInput): Promise<Result
     const data = receivedSchema.parse(input)
     const receivedAt = parseDay(data.receivedAt, "received date")
     const sale = await loadSale(prisma, user, data.saleId)
-    const regNo = data.registrationNumber?.trim() || sale.dmtRegistration?.registrationNumber || sale.dmtRegistration?.registeredNumber || null
+    const state = dmtStateOf(sale.dmtRegistration)
+    const regNo = data.registrationNumber?.trim() || state.registrationNumber
     if (!regNo) throw new Error("Enter the registration number first.")
+    if (data.document === "CR" && state.numberPlateStatus !== "ISSUED") throw new Error("Record the number plate as received before the registration certificate.")
+    if (!state.rmvSubmitted && !data.alsoSubmittedAt) throw new Error("Mark the documents as submitted to RMV first (or tick the option to submit them now).")
+    const alsoSubmit = !state.rmvSubmitted && Boolean(data.alsoSubmittedAt)
 
-    await applyDmtPatch(user as AuthSessionUser & { organizationId: string }, sale.id, {
+    await applyDmtPatch(user as DmtUser, sale.id, {
       registrationNumber: regNo,
+      ...(alsoSubmit ? { rmvSubmitted: true, rmvSubmittedAt: parseDay(data.alsoSubmittedAt, "submission date") } : {}),
       ...(data.document === "CR"
         ? { isBookOk: true, crReceivedAt: receivedAt }
         : { numberPlateStatus: "ISSUED" as const, plateReceivedAt: receivedAt }),
@@ -858,13 +941,48 @@ export async function recordRmvReceived(input: RmvReceivedInput): Promise<Result
       entityType: "Sale",
       entityId: sale.id,
       branchId: sale.branchId,
-      description: `${sale.invoiceNumber}: ${data.document === "CR" ? "registration certificate (CR)" : "number plate"} received from RMV on ${day(receivedAt)} (reg. no. ${regNo})`,
+      description: `${sale.invoiceNumber}: ${data.document === "CR" ? "registration certificate (CR)" : "number plate"} received from RMV on ${day(receivedAt)} (reg. no. ${regNo})${alsoSubmit ? `; also marked submitted to RMV on ${data.alsoSubmittedAt}` : ""}`,
     })
     revalidateDocs(sale.id)
     return { success: true, message: data.document === "CR" ? "Registration certificate recorded as received." : "Number plate recorded as received." }
   } catch (error) {
     console.error("recordRmvReceived error:", error)
     return fail(error, "Could not record the document.")
+  }
+}
+
+/** Undo step 4 or 5 (refused while a hand-over or a later step depends on it). */
+export async function undoRmvReceived(input: { saleId: string; document: "CR" | "PLATE" }): Promise<Result> {
+  try {
+    const user = await requirePermission("MANAGE_DOCUMENTS")
+    const sale = await loadSale(prisma, user, input.saleId)
+    await applyDmtPatch(user as DmtUser, sale.id, input.document === "CR" ? { isBookOk: false } : { numberPlateStatus: "PENDING" })
+    await recordAudit(prisma, actorOf(user), {
+      action: "RMV_DOCUMENT_CHANGED",
+      entityType: "Sale",
+      entityId: sale.id,
+      branchId: sale.branchId,
+      description: `${sale.invoiceNumber}: ${input.document === "CR" ? "registration certificate" : "number plate"} receipt undone`,
+    })
+    revalidateDocs(sale.id)
+    return { success: true, message: "Receipt undone." }
+  } catch (error) {
+    console.error("undoRmvReceived error:", error)
+    return fail(error, "Could not undo the receipt.")
+  }
+}
+
+/** The insurance policy is NOT part of RMV: tracked on its own, never affects the status. */
+export async function setRmvInsurance(input: { saleId: string; received: boolean }): Promise<Result> {
+  try {
+    const user = await requirePermission("MANAGE_DOCUMENTS")
+    const sale = await loadSale(prisma, user, input.saleId)
+    await applyDmtPatch(user as DmtUser, sale.id, { isInsuranceOk: Boolean(input.received) })
+    revalidateDocs(sale.id)
+    return { success: true, message: input.received ? "Insurance policy recorded." : "Insurance policy cleared." }
+  } catch (error) {
+    console.error("setRmvInsurance error:", error)
+    return fail(error, "Could not update the insurance.")
   }
 }
 
@@ -890,6 +1008,9 @@ export async function handOverRmvDocument(input: RmvHandoverInput): Promise<Resu
       const sale = await loadSale(tx, user, data.saleId)
       const dmt = sale.dmtRegistration
       if (!dmt) throw new Error("This sale has no RMV record.")
+      if (!dmt.isBookOk || dmt.numberPlateStatus !== "ISSUED") {
+        throw new Error("Receive the number plate and the registration certificate before handing anything over.")
+      }
       if (data.document === "CR") {
         if (!dmt.isBookOk) throw new Error("Record the registration certificate as received before handing it over.")
         if (dmt.crHandedOverAt) throw new Error("The registration certificate was already handed over.")
@@ -914,6 +1035,7 @@ export async function handOverRmvDocument(input: RmvHandoverInput): Promise<Resu
           data: { plateHandedOverAt: handedOverAt, plateHandedToName: data.toName, plateHandoverNotes: data.notes || null },
         })
       }
+      await refreshDmtStatus(tx, sale.id)
       await recordAudit(tx, actorOf(user), {
         action: "RMV_DOCUMENT_CHANGED",
         entityType: "Sale",
@@ -948,6 +1070,7 @@ export async function undoRmvHandover(input: { saleId: string; document: "CR" | 
         if (!dmt.plateHandedOverAt) throw new Error("The number plate has not been handed over.")
         await tx.dMTRegistration.update({ where: { id: dmt.id }, data: { plateHandedOverAt: null, plateHandedToName: null, plateHandoverNotes: null } })
       }
+      await refreshDmtStatus(tx, sale.id)
       await recordAudit(tx, actorOf(user), {
         action: "RMV_DOCUMENT_CHANGED",
         entityType: "Sale",

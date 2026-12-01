@@ -151,7 +151,7 @@ function baseSql(user: User, filters: SupplierBikeFilters) {
              COALESCE((SELECT SUM(pay."amount") FROM "SupplierBikePayment" pay WHERE pay."payableId" = p."id" AND pay."status" = 'ACTIVE'), 0) AS "paid",
              g."grnNumber", g."date" AS "grnDate", sup."name" AS "supplierName",
              v."chassisNumber", v."motorNumber", vm."brand", vm."modelName",
-             s."id" AS "saleId", s."invoiceNumber", s."saleDate", s."paymentType", s."doStatus", s."doAmount", s."financeStatus",
+             s."id" AS "saleId", s."invoiceNumber", s."saleDate", s."soldPrice", s."paymentType", s."doStatus", s."doAmount", s."financeStatus",
              EXISTS (SELECT 1 FROM "Sale" c WHERE c."vehicleId" = p."vehicleId" AND c."status" = ${CANCELLED_SALE_STATUS}) AS "hadCancelled",
              (SELECT ch."status"::text FROM "SupplierBikePayment" pv JOIN "SupplierBikeCheque" ch ON ch."id" = pv."chequeId"
                WHERE pv."payableId" = p."id" AND pv."status" = 'VOIDED' AND ch."status" IN ('BOUNCED', 'CANCELLED')
@@ -163,6 +163,7 @@ function baseSql(user: User, filters: SupplierBikeFilters) {
       LEFT JOIN "Supplier" sup ON sup."id" = p."supplierId"
       LEFT JOIN LATERAL (
         SELECT s2."id", s2."invoiceNumber", s2."saleDate", s2."paymentType",
+               (SELECT si."price" FROM "SaleItem" si WHERE si."saleId" = s2."id" AND si."vehicleId" = p."vehicleId" LIMIT 1) AS "soldPrice",
                d."status" AS "doStatus", d."doAmount", fd."status" AS "financeStatus"
         FROM "Sale" s2
         LEFT JOIN "DeliveryOrder" d ON d."saleId" = s2."id"
@@ -201,6 +202,7 @@ interface BaseRow {
   saleId: string | null
   invoiceNumber: string | null
   saleDate: Date | null
+  soldPrice: number | null
   paymentType: string | null
   doStatus: string | null
   doAmount: number | null
@@ -316,6 +318,7 @@ export async function loadSupplierBikeOverview(
       doStatus: doStage ? DO_STAGE_SHORT[doStage] : null,
       commission: commissionFor(r.supplierId, r.saleDate),
       sale: r.saleId && r.invoiceNumber && r.saleDate ? { invoiceNumber: r.invoiceNumber, saleDate: r.saleDate.toISOString() } : null,
+      soldPrice: r.saleId ? (r.soldPrice ?? null) : null,
       daysSinceSale: r.saleDate ? Math.max(0, Math.floor((now.getTime() - r.saleDate.getTime()) / 86_400_000)) : null,
       status: r.pstatus,
       advancePaid: r.saleId ? 0 : paid,
@@ -357,6 +360,7 @@ export async function loadSupplierBikeOverview(
     suppliers,
     defaultRmvCharge,
     canSeeCommission: showCommission,
+    canEditSoldPrice: isOwner(user),
     canSeeDoAmount: showDo,
     total: s?.total ?? 0,
     page,

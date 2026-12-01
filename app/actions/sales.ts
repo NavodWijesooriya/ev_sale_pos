@@ -26,6 +26,7 @@ import { branchFilter, hasPermission } from "@/lib/permissions"
 import { buildRmvInfo } from "@/lib/rmv-info"
 import { activeSale } from "@/lib/sale-status"
 import { redactForUser } from "@/lib/redact"
+import { bikeSalePrice } from "@/lib/sale-price"
 import {
   createNewSaleSchema,
   extendedWarrantyPrice,
@@ -147,7 +148,7 @@ export async function createNewSale(
           ...branchFilter(user),
           status: VehicleStatus.AVAILABLE,
         },
-        include: { vehicleModel: true },
+        include: { vehicleModel: true, supplierPayable: { select: { unitPrice: true } } },
       }),
       financeCompanyId
         ? prisma.financeCompany.findFirst({
@@ -207,7 +208,8 @@ export async function createNewSale(
       throw new Error("A selected free item is no longer available. Refresh the page and choose again.")
     }
 
-    const subtotal = vehicle.vehicleModel.defaultPrice
+    // Bikes are sold at the supplier's price: the bike's payable unit price (GRN sets it, Supplier Payments edits it), else the model price.
+    const subtotal = bikeSalePrice(vehicle, vehicle.vehicleModel.defaultPrice).price
     const advanceAmount = pendingAdvance?.amount ?? 0
     const result = await prisma.$transaction(async (tx) => {
       if (pendingAdvance) {
@@ -347,8 +349,8 @@ export async function createNewSale(
               status: DMTStatus.Pending,
               hasMTA2: false,
               hasNIC: false,
-              hasPhotos: false,
-              hasTIN: false,
+              hasPassportPhotos: false,
+              hasFullDocsSigned: false,
             },
           },
         },
@@ -419,6 +421,7 @@ export async function getPOSInitialData() {
           vehicleModel: true,
           branch: true,
           grn: { select: { grnNumber: true } },
+          supplierPayable: { select: { unitPrice: true } },
         },
         orderBy: {
           createdAt: "desc",
@@ -451,7 +454,14 @@ export async function getPOSInitialData() {
     return {
       success: true,
       data: {
-        vehicles: redactForUser(vehicles, user),
+        // Each bike carries its selling price (its own GRN unit cost, else the model price) and where that came from.
+        vehicles: redactForUser(
+          vehicles.map(({ supplierPayable, ...vehicle }) => {
+            const price = bikeSalePrice({ supplierPayable }, vehicle.vehicleModel.defaultPrice)
+            return { ...vehicle, salePrice: price.price, priceSource: price.source, supplierUnitPrice: price.supplierUnitPrice }
+          }),
+          user,
+        ),
         customers,
         branches,
         staff,
@@ -768,8 +778,8 @@ export async function processSale(input: ProcessSaleInput) {
           status: DMTStatus.Pending,
           hasMTA2: false,
           hasNIC: false,
-          hasPhotos: false,
-          hasTIN: false,
+          hasPassportPhotos: false,
+          hasFullDocsSigned: false,
         },
       })
 
@@ -852,80 +862,6 @@ export async function getSaleDetails(saleId: string) {
   } catch (error) {
     console.error("getSaleDetails error:", error)
     return { success: false, error: (error as Error).message, data: null }
-  }
-}
-
-export interface UpdateDMTRegistrationInput {
-  saleId: string
-  status?: DMTStatus
-  hasMTA2?: boolean
-  hasNIC?: boolean
-  hasPhotos?: boolean
-  hasTIN?: boolean
-  registeredNumber?: string
-  registrationNumber?: string
-  isBookOk?: boolean
-  isNumberPlateOk?: boolean
-  isInsuranceOk?: boolean
-}
-
-/**
- * Updates the DMT Registration details and document checklist for an EV sale
- */
-export async function updateDMTRegistration(input: UpdateDMTRegistrationInput) {
-  try {
-    const { user } = await requireAuthOrg()
-    if (!input.saleId) throw new Error("Sale ID is required.")
-
-    // The DMT workflow rules (and the derived status) live in lib/dmt-server.ts.
-    const { dmt, customerId, vehicleIds } = await applyDmtPatch(user as AuthorizedSaleUser, input.saleId, {
-      status: input.status === DMTStatus.Cancelled ? undefined : input.status,
-      hasMTA2: input.hasMTA2,
-      hasNIC: input.hasNIC,
-      hasPhotos: input.hasPhotos,
-      hasTIN: input.hasTIN,
-      registrationNumber: input.registrationNumber ?? input.registeredNumber,
-      isBookOk: input.isBookOk,
-      isNumberPlateOk: input.isNumberPlateOk,
-      isInsuranceOk: input.isInsuranceOk,
-    })
-    for (const path of dmtRevalidationPaths(input.saleId, customerId, vehicleIds)) revalidatePath(path)
-
-    return { success: true, message: "DMT registration status updated successfully!", data: dmt }
-  } catch (error) {
-    console.error("updateDMTRegistration error:", error)
-    return { success: false, error: (error as Error).message || "Failed to update DMT registration." }
-  }
-}
-
-export interface UpdateVehicleDocumentStatusInput {
-  saleId: string
-  isBookOk?: boolean
-  isNumberPlateOk?: boolean
-  isInsuranceOk?: boolean
-  registrationNumber?: string
-}
-
-/**
- * Fast-update action for the three key RMV documents and plate number
- */
-export async function updateVehicleDocumentStatus(input: UpdateVehicleDocumentStatusInput) {
-  try {
-    const { user } = await requireAuthOrg()
-    if (!input.saleId) throw new Error("Sale ID is required.")
-
-    const { dmt, customerId, vehicleIds } = await applyDmtPatch(user as AuthorizedSaleUser, input.saleId, {
-      isBookOk: input.isBookOk,
-      isNumberPlateOk: input.isNumberPlateOk,
-      isInsuranceOk: input.isInsuranceOk,
-      registrationNumber: input.registrationNumber,
-    })
-    for (const path of dmtRevalidationPaths(input.saleId, customerId, vehicleIds)) revalidatePath(path)
-
-    return { success: true, message: "Vehicle document tracking status updated successfully!", data: dmt }
-  } catch (error) {
-    console.error("updateVehicleDocumentStatus error:", error)
-    return { success: false, error: (error as Error).message || "Failed to update vehicle document status." }
   }
 }
 

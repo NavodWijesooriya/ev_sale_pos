@@ -282,7 +282,7 @@ export function SuperAdminGuideView() {
               </p>
             </div>
             <Link href="/admin-portal">
-              <Button size="sm" className="h-8 text-xs bg-primary hover:bg-purple-700 text-white font-semibold">
+              <Button size="sm" className="h-8 text-xs font-semibold">
                 Open Super Admin Console
               </Button>
             </Link>

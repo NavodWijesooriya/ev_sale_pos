@@ -18,12 +18,15 @@ import {
   ShieldCheck,
   UserRound,
   Landmark,
+  UserPlus,
   Users,
 } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { Controller, useForm, useWatch } from "react-hook-form"
 import { toast } from "sonner"
 import { createNewSale, getPendingCustomerAdvance } from "@/app/actions/sales"
+import type { PosCustomer } from "@/app/actions/customers"
+import { QuickCustomerDialog } from "@/components/sales/quick-customer-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -88,6 +91,11 @@ export interface InStockVehicle {
   motorNumber?: string | null
   color?: string | null
   purchasePrice: number
+  /** What POS charges for this bike: its own GRN unit cost, or the model price for old stock without one. */
+  salePrice: number
+  priceSource: "SUPPLIER" | "MODEL"
+  /** The bike's payable unit price: the supplier price (null when it has none). */
+  supplierUnitPrice: number | null
   branchId: string
   grnNumber?: string | null
   branch: BranchData
@@ -165,7 +173,7 @@ const defaultValues: CreateNewSaleInput = {
 
 export function NewSaleForm({
   vehicles,
-  customers,
+  customers: serverCustomers,
   financeCompanies = [],
   insuranceCompanies = [],
   staff = [],
@@ -181,6 +189,13 @@ export function NewSaleForm({
 }: NewSaleFormProps) {
   const router = useRouter()
   const [customerQuery, setCustomerQuery] = React.useState("")
+  // Customers added with "+ New customer" (or picked as an existing NIC match) during this sale, before the list reloads.
+  const [addedCustomers, setAddedCustomers] = React.useState<CustomerData[]>([])
+  const [newCustomerOpen, setNewCustomerOpen] = React.useState(false)
+  const customers = React.useMemo(
+    () => [...addedCustomers, ...serverCustomers.filter((customer) => !addedCustomers.some((added) => added.id === customer.id))],
+    [addedCustomers, serverCustomers],
+  )
   const [vehicleQuery, setVehicleQuery] = React.useState("")
   const [customerPickerOpen, setCustomerPickerOpen] = React.useState(false)
   const [vehiclePickerOpen, setVehiclePickerOpen] = React.useState(false)
@@ -212,7 +227,7 @@ export function NewSaleForm({
   const selectedFinanceCompany = financeCompanies.find((c) => c.id === financeCompanyId)
   const selectedInsuranceCompany = insuranceCompanies.find((c) => c.id === insuranceCompanyId)
 
-  const subtotal = selectedVehicle?.vehicleModel.defaultPrice ?? 0
+  const subtotal = selectedVehicle?.salePrice ?? 0
   const warrantyCharge =
     warrantyOption === saleWarrantyOptions[1] ? extendedWarrantyPrice : 0
   const totalVehiclePrice = subtotal + warrantyCharge
@@ -366,12 +381,17 @@ export function NewSaleForm({
     )
   })
 
-  async function selectCustomer(id: string) {
+  async function addAndSelectCustomer(customer: PosCustomer) {
+    setAddedCustomers((current) => (current.some((c) => c.id === customer.id) ? current : [customer, ...current]))
+    await selectCustomer(customer.id, customer)
+  }
+
+  async function selectCustomer(id: string, known?: CustomerData) {
     advanceRequestId.current += 1
     const requestId = advanceRequestId.current
     form.setValue("customerId", id, { shouldDirty: true, shouldValidate: true })
     // Default the TIN from the customer's record; the cashier can still change it for this sale only.
-    form.setValue("tinNumber", customers.find((customer) => customer.id === id)?.tinNumber ?? "", { shouldDirty: true })
+    form.setValue("tinNumber", (known ?? customers.find((customer) => customer.id === id))?.tinNumber ?? "", { shouldDirty: true })
     form.setValue("advancePaymentId", "", { shouldDirty: true })
     setPendingAdvance(null)
     setCustomerQuery("")
@@ -480,7 +500,12 @@ export function NewSaleForm({
             </CardHeader>
             <CardContent className="grid gap-6 lg:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="sale-customer">Customer</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="sale-customer">Customer</Label>
+                  <Button type="button" variant="outline" size="xs" className="h-7 gap-1" onClick={() => setNewCustomerOpen(true)} data-testid="new-customer-button">
+                    <UserPlus className="size-3.5" /> New customer
+                  </Button>
+                </div>
                 <div className="relative">
                   <div className="relative">
                     <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -519,6 +544,8 @@ export function NewSaleForm({
                             aria-selected={customer.id === customerId}
                             className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-accent"
                             onMouseDown={(event) => event.preventDefault()}
+                            // Only runs on click (never during render); the dialog below also calls it through addAndSelectCustomer.
+                            // eslint-disable-next-line react-hooks/refs
                             onClick={() => void selectCustomer(customer.id)}
                           >
                             <span className="min-w-0">
@@ -619,7 +646,7 @@ export function NewSaleForm({
                               </span>
                             </span>
                             <span className="shrink-0 text-xs font-semibold tabular-nums">
-                              {formatLKR(vehicle.vehicleModel.defaultPrice)}
+                              {formatLKR(vehicle.salePrice)}
                             </span>
                           </button>
                         ))
@@ -655,6 +682,16 @@ export function NewSaleForm({
                     <p className="text-xs text-muted-foreground">
                       {selectedVehicle.color || "Color not specified"} · {selectedVehicle.branch.name}
                     </p>
+                    {selectedVehicle.priceSource === "SUPPLIER" && selectedVehicle.supplierUnitPrice !== null && Math.abs(selectedVehicle.supplierUnitPrice - selectedVehicle.vehicleModel.defaultPrice) > 0.005 && (
+                      <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400" data-testid="price-note">
+                        Model price is now {formatLKR(selectedVehicle.vehicleModel.defaultPrice)}; this bike&apos;s supplier price is {formatLKR(selectedVehicle.supplierUnitPrice)}.
+                      </p>
+                    )}
+                    {selectedVehicle.priceSource === "MODEL" && (
+                      <p className="mt-0.5 text-xs text-muted-foreground" data-testid="price-fallback">
+                        No supplier price on this bike: using the model price.
+                      </p>
+                    )}
                     {selectedVehicle.chassisNumber && (
                       <p className="text-xs text-muted-foreground">
                         Chassis: {selectedVehicle.chassisNumber}
@@ -1685,6 +1722,7 @@ export function NewSaleForm({
           )}
         </aside>
       </div>
+      <QuickCustomerDialog open={newCustomerOpen} onOpenChange={setNewCustomerOpen} onCustomer={addAndSelectCustomer} />
     </form>
   )
 }

@@ -354,7 +354,7 @@ export function CreateDealershipDialog({
               type="submit"
               disabled={isLoading}
               size="sm"
-              className="text-xs h-9 rounded-xl bg-primary hover:bg-purple-700 text-white font-semibold shadow-sm"
+              className="text-xs h-9 rounded-xl font-semibold shadow-sm"
             >
               {isLoading ? (
                 <>

@@ -117,6 +117,8 @@ export interface SupplierBikeRow {
   /** Supplier target commission for this bike. OWNER ONLY (null for everyone else). Information only. */
   commission: number | null
   sale: { invoiceNumber: string; saleDate: string } | null
+  /** What the customer was invoiced for this bike (the sale price). Null while in stock. */
+  soldPrice: number | null
   daysSinceSale: number | null
   status: BikePayStatus
   /** Money paid while the bike is in stock (advance to the supplier). */
@@ -168,6 +170,8 @@ export interface SupplierBikeOverview {
   suppliers: Array<{ id: string; name: string }>
   defaultRmvCharge: number
   canSeeCommission: boolean
+  /** Only the owner may change the unit price of a bike that is already sold. */
+  canEditSoldPrice: boolean
   canSeeDoAmount: boolean
   /** Rows matching the filters (all pages). */
   total: number

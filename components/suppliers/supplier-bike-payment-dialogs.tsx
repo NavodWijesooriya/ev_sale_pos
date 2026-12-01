@@ -194,13 +194,16 @@ export function PayDialog({ rows, onClose, onDone }: { rows: SupplierBikeRow[]; 
 // Price / RMV
 // ---------------------------------------------------------------------------------------------
 
-export function PriceDialog({ row, onClose, onDone }: { row: SupplierBikeRow; onClose: () => void; onDone: () => void }) {
+export function PriceDialog({ row, canEditSoldPrice, onClose, onDone }: { row: SupplierBikeRow; canEditSoldPrice: boolean; onClose: () => void; onDone: () => void }) {
   const [unitPrice, setUnitPrice] = React.useState(String(row.unitPrice))
   const [rmv, setRmv] = React.useState(String(row.rmvCharge))
   const [reason, setReason] = React.useState("")
   const [saving, setSaving] = React.useState(false)
   const newTotal = round2((Number(unitPrice) || 0) + (Number(rmv) || 0))
   const belowPaid = row.paid > newTotal + EPSILON
+  // Already sold: the invoice never changes; only the owner may change the supplier price (the server enforces it too).
+  const sold = Boolean(row.sale)
+  const unitLocked = sold && !canEditSoldPrice
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -212,6 +215,7 @@ export function PriceDialog({ row, onClose, onDone }: { row: SupplierBikeRow; on
         rmvCharge: Number(rmv),
         expectedVersion: row.version,
         reason: reason.trim() || undefined,
+        confirmSold: sold ? true : undefined,
       })
       if (!result.success) return void toast.error(result.message)
       toast.success(result.message)
@@ -234,7 +238,7 @@ export function PriceDialog({ row, onClose, onDone }: { row: SupplierBikeRow; on
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="sbp-unit">Unit price (Rs.)</Label>
-              <Input id="sbp-unit" type="number" min="0" step="0.01" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} required />
+              <Input id="sbp-unit" type="number" min="0" step="0.01" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} required readOnly={unitLocked} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="sbp-rmv">RMV charges (Rs.)</Label>
@@ -246,6 +250,15 @@ export function PriceDialog({ row, onClose, onDone }: { row: SupplierBikeRow; on
             <Label htmlFor="sbp-reason">Reason {belowPaid ? "*" : "(optional)"}</Label>
             <Input id="sbp-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} required={belowPaid} />
           </div>
+          {sold && (
+            <Warning>
+              <span data-testid="sold-warning">
+                This bike is already sold at {formatMoney(row.soldPrice ?? 0)} — the customer invoice will not change.
+                {unitLocked ? " Only the owner can change its unit price." : " Changing the unit price only changes what the supplier is paid."}
+              </span>
+            </Warning>
+          )}
+          {!sold && <p className="text-xs text-muted-foreground">POS sells this bike at its unit price while it is in stock.</p>}
           {belowPaid && <Warning>The new total is lower than what has already been paid for this bike.</Warning>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

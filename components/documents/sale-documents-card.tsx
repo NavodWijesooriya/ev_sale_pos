@@ -7,14 +7,12 @@ import { AlertTriangle, FileText, LoaderCircle, Truck } from "lucide-react"
 import { markDelivered, type SaleDocuments } from "@/app/actions/documents"
 import { DeliveryOrderActions } from "@/components/documents/delivery-order-actions"
 import { DeliveredWithoutDoBadge, StageBadge } from "@/components/documents/delivery-orders-view"
-import { RmvHandoverPanel } from "@/components/documents/rmv-handover-panel"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatLKR } from "@/lib/currency"
-import { RMV_STAGE_LABELS } from "@/lib/documents"
 
 /** "Documents" card on the sale page: delivery (Delivery Order for finance sales) and RMV documents, with quick actions. */
 export function SaleDocumentsCard({ docs }: { docs: SaleDocuments }) {
@@ -104,19 +102,6 @@ export function SaleDocumentsCard({ docs }: { docs: SaleDocuments }) {
           )}
         </section>
 
-        {/* RMV documents */}
-        <section className="space-y-2" data-testid="documents-rmv">
-          {docs.rmv ? (
-            <>
-              <p className="text-xs text-muted-foreground">
-                RMV documents: <span className="font-medium text-foreground">{RMV_STAGE_LABELS[docs.rmv.stage]}</span>
-              </p>
-              <RmvHandoverPanel saleId={docs.saleId} info={docs.rmv} canManage={docs.canManage} />
-            </>
-          ) : (
-            <p className="text-xs text-muted-foreground">No RMV record for this sale.</p>
-          )}
-        </section>
       </CardContent>
 
       <Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>

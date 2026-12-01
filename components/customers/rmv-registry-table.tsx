@@ -31,9 +31,9 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { VehicleDocumentTracker } from "@/components/customers/vehicle-document-tracker"
 import { DMTStatus } from "@prisma/client"
-import { RmvHandoverPanel } from "@/components/documents/rmv-handover-panel"
+import { RmvChecklist } from "@/components/documents/rmv-checklist"
+import { DMT_STATUS_LABELS, RMV_DOCUMENTS, RMV_DOCUMENT_COUNT, documentsCollectedCount } from "@/lib/dmt"
 import { downloadCsv } from "@/lib/csv"
 import { RMV_STAGE_LABELS } from "@/lib/documents"
 import type { RmvDocumentsInfo } from "@/lib/rmv-info"
@@ -161,7 +161,7 @@ export function RMVRegistryTable({ sales, dealershipName, canManage, initialFilt
 
   function exportCsv() {
     downloadCsv(`rmv_documents_${new Date().toLocaleDateString("en-CA")}.csv`, [
-      ["Sale date", "Customer / owner", "Phone", "NIC", "Finance company", "Branch", "Chassis", "Registration no.", "Stage", "CR received", "CR handed over", "CR to", "Plate received", "Plate handed over", "Waiting (days)"],
+      ["Sale date", "Customer / owner", "Phone", "NIC", "Finance company", "Branch", "Chassis", "RMV status", "Documents collected", ...RMV_DOCUMENTS.map((d) => d.label), "Submitted to RMV", "Registration no.", "Stage", "CR received", "CR handed over", "CR to", "Plate received", "Plate handed over", "Waiting (days)"],
       ...filteredSales.map((s) => {
         const v = s.items[0]?.vehicle
         const r = s.rmv
@@ -173,6 +173,10 @@ export function RMVRegistryTable({ sales, dealershipName, canManage, initialFilt
           r?.financeCompany ?? "",
           s.branch.name,
           v?.chassisNumber ?? "",
+          r ? DMT_STATUS_LABELS[r.status] : "",
+          r ? `${documentsCollectedCount(r.state)}/${RMV_DOCUMENT_COUNT}` : "",
+          ...RMV_DOCUMENTS.map((d) => (r ? (r.state[d.key] ? "Yes" : "No") : "")),
+          r?.rmvSubmittedAt ?? "",
           r?.registrationNumber ?? "",
           RMV_STAGE_LABELS[r?.stage ?? "PENDING_AT_RMV"],
           r?.crReceivedAt ?? (r?.crReceived ? "received" : ""),
@@ -405,31 +409,22 @@ export function RMVRegistryTable({ sales, dealershipName, canManage, initialFilt
                     </div>
                   </div>
 
-                  {/* Vehicle Document Tracker Component */}
-                  <VehicleDocumentTracker
-                    saleId={sale.id}
-                    customerName={sale.customer.name}
-                    customerPhone={sale.customer.phone}
-                    dealershipName={dealershipName}
-                    modelName={m ? `${m.brand} ${m.modelName}` : "EV Motorcycle"}
-                    chassisNumber={v?.chassisNumber || "—"}
-                    unitGrnNumber={v?.unitGrnNumber}
-                    initialRegistrationNumber={
-                      dmt?.registrationNumber || dmt?.registeredNumber || v?.registrationNumber
-                    }
-                    initialIsBookOk={dmt?.isBookOk ?? false}
-                    initialIsNumberPlateOk={dmt?.isNumberPlateOk ?? false}
-                    initialIsInsuranceOk={dmt?.isInsuranceOk ?? false}
-                    initialLastNotifiedAt={dmt?.lastNotifiedAt}
-                    onUpdated={() => router.refresh()}
-                  />
-                  {sale.rmv && (
+                  {sale.rmv ? (
                     <div className="border-t border-border/40 pt-3">
                       {sale.rmv.isFinance && sale.rmv.financeCompany && (
                         <p className="mb-2 text-[11px] text-muted-foreground">Finance sale: {sale.rmv.financeCompany}</p>
                       )}
-                      <RmvHandoverPanel saleId={sale.id} info={sale.rmv} canManage={canManage} />
+                      <RmvChecklist
+                        saleId={sale.id}
+                        info={sale.rmv}
+                        canManage={canManage}
+                        dealershipName={dealershipName}
+                        vehicleLabel={m ? `${m.brand} ${m.modelName}, chassis ${v?.chassisNumber ?? "-"}` : undefined}
+                        lastNotifiedAt={dmt?.lastNotifiedAt ? new Date(dmt.lastNotifiedAt).toISOString() : null}
+                      />
                     </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No RMV record for this sale.</p>
                   )}
                 </div>
               )
