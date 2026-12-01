@@ -16,7 +16,7 @@ const CRM_LEAD_SOURCES = [
   "Website",
 ] as const
 const SOCIAL_MEDIA_PLATFORMS = ["Facebook", "TikTok", "Instagram"] as const
-const WEBSITE_SOURCES = ["Jayakodi Groups", "Ather Energy", "Evolution Auto"] as const
+const WEBSITE_SOURCES = ["Jayakodi Groups", "Ather Energy", "Evolution Auto", "Storefront"] as const
 
 function isCRMLeadSource(value: string): value is (typeof CRM_LEAD_SOURCES)[number] {
   return CRM_LEAD_SOURCES.some((source) => source === value)

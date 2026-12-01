@@ -101,7 +101,7 @@ const COMMON_CUSTOMER_CITIES = [
 
 const CRM_LEAD_SOURCES = ["Hotline", "Social Media", "Dealer BTL (Promotion)", "Website"] as const
 const SOCIAL_MEDIA_PLATFORMS = ["Facebook", "TikTok", "Instagram"] as const
-const WEBSITE_SOURCES = ["Jayakodi Groups", "Ather Energy", "Evolution Auto"] as const
+const WEBSITE_SOURCES = ["Jayakodi Groups", "Ather Energy", "Evolution Auto", "Storefront"] as const
 const CUSTOMER_TITLES = ["Mr", "Mrs", "Miss"] as const
 
 function isOneOf<const T extends readonly string[]>(value: string, values: T): value is T[number] {

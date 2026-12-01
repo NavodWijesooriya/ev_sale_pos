@@ -35,7 +35,7 @@ const prepareSchema = z.object({
 })
 
 async function authorize(type: (typeof PUBLIC_MEDIA_TYPES)[number]) {
-  if (type === "branding") return requireOwner()
+  if (type === "branding" || type === "website") return requireOwner()
   // vehicle-model: the same people who may manage the catalog
   const user = await requireUser()
   if (!(await getCatalogManagementAccess())) throw new Error("You do not have permission to change vehicle model photos.")
