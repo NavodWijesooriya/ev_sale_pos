@@ -20,9 +20,11 @@ export function Reveal({
   React.useEffect(() => {
     const el = ref.current
     if (!el) return
-    if (typeof IntersectionObserver === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setShown(true)
-      return
+    // Reduced motion is handled in CSS (motion-reduce:opacity-100), so there is nothing to observe.
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    if (typeof IntersectionObserver === "undefined") {
+      const frame = requestAnimationFrame(() => setShown(true))
+      return () => cancelAnimationFrame(frame)
     }
     const observer = new IntersectionObserver(
       (entries) => {

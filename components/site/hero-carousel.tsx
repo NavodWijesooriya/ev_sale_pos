@@ -6,6 +6,12 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react"
 import type { HeroSlide } from "@/lib/storefront-content"
 import { LeadButton } from "@/components/site/lead-dialog"
 
+function subscribeReducedMotion(onChange: () => void) {
+  const query = window.matchMedia("(prefers-reduced-motion: reduce)")
+  query.addEventListener("change", onChange)
+  return () => query.removeEventListener("change", onChange)
+}
+
 const AUTO_MS = 6500
 const SWIPE_PX = 50
 
@@ -22,8 +28,7 @@ function SlideImage({ slide, priority }: { slide: HeroSlide; priority: boolean }
     <picture>
       <source media="(min-width: 768px)" srcSet={desktop.props.srcSet} />
       <source media="(max-width: 767px)" srcSet={mobile.props.srcSet} />
-      {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
-      <img {...rest} alt="" className="absolute inset-0 size-full object-cover" />
+            <img {...rest} alt="" className="absolute inset-0 size-full object-cover" />
     </picture>
   )
 }
@@ -66,18 +71,10 @@ export function HeroCarousel({
   const [index, setIndex] = React.useState(0)
   const [hovering, setHovering] = React.useState(false)
   const [userPaused, setUserPaused] = React.useState(false)
-  const [reduced, setReduced] = React.useState(false)
+  const reduced = React.useSyncExternalStore(subscribeReducedMotion, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => false)
   const touchStart = React.useRef<number | null>(null)
   const count = items.length
   const active = Math.min(index, count - 1)
-
-  React.useEffect(() => {
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)")
-    setReduced(query.matches)
-    const onChange = () => setReduced(query.matches)
-    query.addEventListener("change", onChange)
-    return () => query.removeEventListener("change", onChange)
-  }, [])
 
   const paused = hovering || userPaused || reduced || count < 2
   React.useEffect(() => {
