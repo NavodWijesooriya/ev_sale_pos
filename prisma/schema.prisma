@@ -85,6 +85,11 @@ model Organization {
   supplierMonthlyTargets     SupplierMonthlyTarget[]
   supplierCommissionMonths   SupplierCommissionMonth[]
   supplierCommissionReceipts SupplierCommissionReceipt[]
+  deliveryOrders             DeliveryOrder[]
+  downPaymentPayments        DownPaymentPayment[]
+  supplierBikePayables       SupplierBikePayable[]
+  supplierBikePayments       SupplierBikePayment[]
+  supplierBikeCheques        SupplierBikeCheque[]
 }
 
 // Owner-configured commission rules. Finance rates live on FinanceCompany.defaultCommissionRate.
@@ -97,6 +102,8 @@ model CommissionSettings {
   rmvChargeFinance          Float        @default(14300) // RMV charge (LKR) on Finance sales
   rmvChargeCash             Float        @default(10300) // RMV charge (LKR) on Cash sales
   thirdPartyInsuranceAmount Float        @default(1200) // Third-party insurance (LKR), added when the box is ticked
+  // Default RMV charge (LKR) the dealership owes the supplier per bike; copied onto each new bike payable.
+  supplierRmvCharge         Float        @default(0)
   updatedAt                 DateTime     @updatedAt
   updatedById               String?
 }
@@ -243,6 +250,9 @@ model Supplier {
   cheques        Cheque[]
   advances       SupplierAdvance[]
   monthlyTargets SupplierMonthlyTarget[]
+  bikePayables   SupplierBikePayable[]
+  bikePayments   SupplierBikePayment[]
+  bikeCheques    SupplierBikeCheque[]
 }
 
 model VehicleModel {
@@ -311,6 +321,7 @@ model Vehicle {
   advancePayments    AdvancePayment[]
   transferItems      StockTransferItem[]
   ownershipTransfers VehicleOwnershipTransfer[]
+  supplierPayable    SupplierBikePayable?
 
   // Unit numbers (JM0101 ...) derive from the dealership's batch number, so they are unique per dealership.
   @@unique([organizationId, unitGrnNumber])
@@ -344,6 +355,7 @@ model GRN {
   vehicles           Vehicle[]
   paymentAllocations SupplierPaymentAllocation[]
   advanceAllocations SupplierAdvanceAllocation[]
+  bikePayables       SupplierBikePayable[]
 
   // Batch numbers (JM 01, JM 02 ...) run per dealership, so they only need to be unique within one.
   @@unique([organizationId, grnNumber])
@@ -492,6 +504,9 @@ model GRNItem {
   vehicleId String
   vehicle   Vehicle @relation(fields: [vehicleId], references: [id])
   unitPrice Float
+
+  @@index([vehicleId])
+  @@index([grnId])
 }
 
 // ==========================================
@@ -608,42 +623,47 @@ model Sale {
   userId         String
   soldBy         User         @relation("SoldBy", fields: [userId], references: [id])
 
-  saleDate              DateTime               @default(now())
-  invoiceNumber         String                 @unique
-  vehicleId             String
-  vehicle               Vehicle                @relation("SaleVehicle", fields: [vehicleId], references: [id])
-  advancePaymentId      String?                @unique
-  advancePayment        AdvancePayment?        @relation(fields: [advancePaymentId], references: [id])
-  financeCompanyId      String?
-  financeCompany        FinanceCompany?        @relation("SaleFinanceCompany", fields: [financeCompanyId], references: [id], onDelete: SetNull)
-  insuranceCompanyId    String?
-  insuranceCompany      InsuranceCompany?      @relation("SaleInsuranceCompany", fields: [insuranceCompanyId], references: [id], onDelete: SetNull)
-  paymentType           String?                @default("CASH") // CASH or FINANCE
-  financeAmount         Float                  @default(0) // The loan amount provided by the finance company
-  downPayment           Float                  @default(0) // The cash down payment paid by the customer
-  commissionBasis       String                 @default("FINANCE_AMOUNT") // "FINANCE_AMOUNT", "VEHICLE_PRICE", or "FIXED"
-  commissionRate        Float                  @default(0) // percentage or fixed multiplier
-  commissionAmount      Float                  @default(0) // final calculated or manually overridden commission value in LKR
-  totalAmount           Float
-  discount              Float                  @default(0) // අලුතින් එකතු කළ කොටස
-  additionalCharges     Float                  @default(0) // අලුතින් එකතු කළ කොටස
+  saleDate                DateTime               @default(now())
+  invoiceNumber           String                 @unique
+  vehicleId               String
+  vehicle                 Vehicle                @relation("SaleVehicle", fields: [vehicleId], references: [id])
+  advancePaymentId        String?                @unique
+  advancePayment          AdvancePayment?        @relation(fields: [advancePaymentId], references: [id])
+  financeCompanyId        String?
+  financeCompany          FinanceCompany?        @relation("SaleFinanceCompany", fields: [financeCompanyId], references: [id], onDelete: SetNull)
+  insuranceCompanyId      String?
+  insuranceCompany        InsuranceCompany?      @relation("SaleInsuranceCompany", fields: [insuranceCompanyId], references: [id], onDelete: SetNull)
+  paymentType             String?                @default("CASH") // CASH or FINANCE
+  financeAmount           Float                  @default(0) // The loan amount provided by the finance company
+  downPayment             Float                  @default(0) // The cash down payment paid by the customer
+  commissionBasis         String                 @default("FINANCE_AMOUNT") // "FINANCE_AMOUNT", "VEHICLE_PRICE", or "FIXED"
+  commissionRate          Float                  @default(0) // percentage or fixed multiplier
+  commissionAmount        Float                  @default(0) // final calculated or manually overridden commission value in LKR
+  totalAmount             Float
+  discount                Float                  @default(0) // අලුතින් එකතු කළ කොටස
+  additionalCharges       Float                  @default(0) // අලුතින් එකතු කළ කොටස
   // Customer-paid charges added at sale time, saved separately from the bike price (snapshot of the owner settings then).
-  rmvCharge             Float                  @default(0)
-  thirdPartyInsurance   Float                  @default(0)
-  tinNumber             String? // optional customer TIN, printed on the invoice
-  advanceDeducted       Float                  @default(0) // Amount deducted from advance payment at checkout
-  financeCommission     Float?
-  insuranceCommission   Float?
-  insuranceType         InsuranceType          @default(NONE)
-  commissionSettlements CommissionSettlement[]
-  commissionRecipientId String? // Staff member credited with finance commission
-  commissionRecipient   User?                  @relation("CommissionRecipient", fields: [commissionRecipientId], references: [id], onDelete: SetNull)
-  deliveryDate          DateTime? // අලුතින් එකතු කළ කොටස
-  paymentMethod         String?
-  warrantyOption        String?
-  status                String                 @default("Completed") // Completed or CANCELLED (see lib/sale-status.ts)
-  freeItems             String[]               @default([])
-  freeServices          Int                    @default(0)
+  rmvCharge               Float                  @default(0)
+  thirdPartyInsurance     Float                  @default(0)
+  tinNumber               String? // optional customer TIN, printed on the invoice
+  advanceDeducted         Float                  @default(0) // Amount deducted from advance payment at checkout
+  financeCommission       Float?
+  // true when someone typed the finance commission amount by hand (it is then never recalculated automatically)
+  financeCommissionManual Boolean                @default(false)
+  insuranceCommission     Float?
+  insuranceType           InsuranceType          @default(NONE)
+  commissionSettlements   CommissionSettlement[]
+  commissionRecipientId   String? // Staff member credited with finance commission
+  commissionRecipient     User?                  @relation("CommissionRecipient", fields: [commissionRecipientId], references: [id], onDelete: SetNull)
+  deliveryDate            DateTime? // අලුතින් එකතු කළ කොටස
+  // Explicit "bike handed over to the customer" record (all sales). A finance sale needs its Delivery Order first.
+  deliveredAt             DateTime?
+  deliveredByName         String?
+  paymentMethod           String?
+  warrantyOption          String?
+  status                  String                 @default("Completed") // Completed or CANCELLED (see lib/sale-status.ts)
+  freeItems               String[]               @default([])
+  freeServices            Int                    @default(0)
 
   items           SaleItem[]
   financeDetail   FinanceDetail?
@@ -651,6 +671,7 @@ model Sale {
   payments        Payment[]
   freeItemLinks   SaleFreeItem[]
   staffCommission StaffSaleCommission?
+  deliveryOrder   DeliveryOrder?
 
   // Cancellation (void / customer return). The sale is never deleted: it stays with status CANCELLED.
   cancelledAt           DateTime?
@@ -661,6 +682,15 @@ model Sale {
   cancelRefundAmount    Float     @default(0) // money handed back to the customer on cancellation
   cancelRefundMethod    String? // Cash, BankTransfer or CHEQUE
   cancelAdvanceReleased Float     @default(0) // customer advance that went back to PENDING
+
+  // Finance split decided by the Delivery Order. When the DO amount is LOWER than the finance amount the sale was made
+  // with, financeAmount becomes the DO amount (originalFinanceAmount keeps what it was, and is what commissions are
+  // based on) and the difference is an additional down payment the customer owes. downPayment itself never changes: it is
+  // the cash paid at the sale. Required down payment = downPayment + additionalDownPaymentDue.
+  originalFinanceAmount     Float?
+  additionalDownPaymentDue  Float                @default(0)
+  additionalDownPaymentPaid Float                @default(0)
+  downPaymentPayments       DownPaymentPayment[]
 
   // Finance / insurance company office chosen for this sale (name kept as it was)
   financeOfficeId     String?
@@ -674,6 +704,8 @@ model Sale {
   @@index([organizationId, insuranceCompanyId])
   @@index([commissionRecipientId])
   @@index([organizationId, status])
+  @@index([vehicleId, status])
+  @@index([organizationId, saleDate])
 }
 
 model FinanceCompany {
@@ -870,6 +902,21 @@ model DMTRegistration {
   // Set when the registration is moved to a new owner by an ownership transfer; null: the buyer of the sale
   ownerCustomerId    String?
   ownerCustomer      Customer?         @relation("DmtOwner", fields: [ownerCustomerId], references: [id], onDelete: SetNull)
+
+  // Received documents: what the showroom gets back from RMV, and who it was handed to.
+  // Registration certificate (CR / book): "received" = isBookOk.
+  crReceivedAt        DateTime?
+  crHandedOverAt      DateTime?
+  crHandoverTarget    String? // CUSTOMER or FINANCE_COMPANY (finance sales: the absolute owner)
+  crHandedToName      String?
+  crHandedToNic       String?
+  crHandoverReference String?
+  crHandoverNotes     String?
+  // Number plate: "received" = numberPlateStatus ISSUED.
+  plateReceivedAt     DateTime?
+  plateHandedOverAt   DateTime?
+  plateHandedToName   String?
+  plateHandoverNotes  String?
 }
 
 // ==========================================
@@ -1398,20 +1445,245 @@ model SupplierCommissionLine {
 }
 
 /**
- * The supplier paid this month's commission to the dealership (works for open and closed months).
+ * The supplier paid (part of) a month's commission to the dealership. Several receipts per supplier and month are allowed;
+ * a mistake is voided with a reason (never deleted). Works for open and closed months.
  */
 model SupplierCommissionReceipt {
-  id             String       @id @default(uuid())
+  id             String                   @id @default(uuid())
   organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   supplierId     String
   supplierName   String
   month          String // "YYYY-MM"
-  amount         Float // commission total when it was marked received
+  amount         Float
   receivedAt     DateTime
+  method         String? // Cash / BankTransfer / CHEQUE (null on receipts recorded before methods existed)
   reference      String?
+  note           String?
+  status         SupplierBikePaymentStatus @default(ACTIVE)
+  editReason     String?
+  voidedAt       DateTime?
+  voidedById     String?
+  voidedByName   String?
+  voidReason     String?
   recordedById   String?
+  recordedByName String?
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @default(now()) @updatedAt
+
+  @@index([organizationId, month, status])
+  @@index([organizationId, supplierId, month])
+}
+
+// ---------------------------------------------------------------------------------------------
+// Delivery Orders (finance / leasing sales): the finance company approves and issues a DO, the dealer delivers
+// against it, then submits DO + invoice + documents as a claim. PAID is not stored: it is derived from the
+// finance receivable being fully received (FinanceDetail.status), so a reversed receipt reverts it automatically.
+// ---------------------------------------------------------------------------------------------
+
+enum DeliveryOrderStatus {
+  AWAITING_DO
+  DO_RECEIVED
+  DELIVERED
+  CLAIM_SUBMITTED
+  CANCELLED // the sale was cancelled
+}
+
+model DeliveryOrder {
+  id             String              @id @default(uuid())
+  organizationId String
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  saleId         String              @unique
+  sale           Sale                @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  status         DeliveryOrderStatus @default(AWAITING_DO)
+
+  doNumber           String?
+  doNumberInternal   Boolean   @default(false) // true: an internal reference (DO-0001), not the finance company's number
+  doDate             DateTime?
+  financeCompanyId   String?
+  financeCompanyName String
+  financeOfficeName  String?
+  doAmount           Float?
+  expiryDate         DateTime?
+  notes              String?
+  scanUrl            String? // reserved for a scanned copy (storage not decided yet)
+  scanName           String?
+  stageChangedAt     DateTime  @default(now()) // start of the current stage, for aging
+
+  // Delivered before the DO was recorded (owner / OVERRIDE_DO_DELIVERY, reason required)
+  deliveryOverrideReason   String?
+  deliveryOverriddenByName String?
+
+  claimSubmittedAt     DateTime?
+  claimReference       String?
+  claimChecklist       Json? // { deliveryOrder, invoice, customerNic, mtaForms, registrationDocuments }
+  claimSubmittedByName String?
+
+  // The DO amount is higher than the finance amount of the sale: recorded as a note (the sale split is not changed).
+  amountNote String?
+
+  // Owner override: the finance company pays before the DO is recorded (reason required, audited).
+  receiptOverrideReason String?
+  receiptOverrideByName String?
+  receiptOverrideAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId, status])
+}
+
+/**
+ * The customer paying the additional down payment created when a Delivery Order is lower than the finance amount.
+ */
+model DownPaymentPayment {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  saleId         String
+  sale           Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  amount         Float
+  method         String // Cash or BankTransfer
+  paymentDate    DateTime
+  reference      String?
+  receivedById   String?
+  receivedByName String
   createdAt      DateTime     @default(now())
 
-  @@unique([organizationId, supplierId, month])
+  @@index([organizationId, paymentDate])
+  @@index([saleId])
+}
+
+// ---------------------------------------------------------------------------------------------
+// Supplier payments per bike: the dealership pays the supplier for each bike only after that bike is sold.
+// One payable per bike received on a GRN. The DO amount and the supplier target commission are shown beside it
+// for information only and are NEVER netted against the balance.
+// ---------------------------------------------------------------------------------------------
+
+model SupplierBikePayable {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vehicleId      String       @unique
+  vehicle        Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  grnId          String
+  grn            GRN          @relation(fields: [grnId], references: [id], onDelete: Cascade)
+  supplierId     String?
+  supplier       Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  unitPrice Float // what the supplier charges for the bike (starts as the GRN line cost)
+  rmvCharge Float @default(0) // RMV charge owed to the supplier (starts as the organization default)
+  // Bumped on every price edit and payment change; writers compare it so two people never overwrite each other.
+  version   Int   @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payments SupplierBikePayment[]
+
+  @@index([organizationId, supplierId])
+  @@index([grnId])
+}
+
+enum SupplierBikePaymentStatus {
+  ACTIVE
+  VOIDED
+}
+
+model SupplierBikePayment {
+  id             String              @id @default(uuid())
+  organizationId String
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  payableId      String
+  payable        SupplierBikePayable @relation(fields: [payableId], references: [id], onDelete: Cascade)
+  supplierId     String?
+  supplier       Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  // Payments made together in one bulk payment share a batch id (one line per bike).
+  batchId        String?
+  // The cheque this payment was made with (one cheque can cover several bike payment lines).
+  chequeId       String?
+  cheque         SupplierBikeCheque? @relation(fields: [chequeId], references: [id], onDelete: SetNull)
+
+  amount      Float
+  method      String // Cash | BankTransfer | CHEQUE
+  paymentDate DateTime
+  referenceNo String? // bank reference or cheque number
+  note        String?
+  status      SupplierBikePaymentStatus @default(ACTIVE)
+  // True when it was taken before the bike was sold (advance) or above the balance (overpayment): kept for review.
+  wasAdvance  Boolean                   @default(false)
+  wasOverpay  Boolean                   @default(false)
+
+  createdById   String?
+  createdByName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  voidedAt     DateTime?
+  voidedByName String?
+  voidReason   String?
+  editReason   String?
+
+  @@index([organizationId, paymentDate])
+  @@index([payableId, status])
+  @@index([organizationId, status, paymentDate])
+  @@index([batchId])
+  @@index([chequeId])
+}
+
+enum BikeChequeStatus {
+  ISSUED
+  PRESENTED
+  CLEARED
+  BOUNCED
+  CANCELLED
+}
+
+/**
+ * A cheque given to a supplier for one or more bike payment lines. Bounced or cancelled: the linked payments are voided.
+ */
+model SupplierBikeCheque {
+  id             String           @id @default(uuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplierId     String?
+  supplier       Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  supplierName   String // snapshot, so history survives a supplier being renamed or removed
+
+  chequeNumber String
+  bankName     String
+  chequeDate   DateTime // the date on the cheque (post-dated allowed)
+  amount       Float
+  status       BikeChequeStatus @default(ISSUED)
+  statusReason String? // why it bounced or was cancelled
+  note         String?
+
+  presentedAt DateTime?
+  clearedAt   DateTime?
+  bouncedAt   DateTime?
+  cancelledAt DateTime?
+
+  createdById   String?
+  createdByName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  payments SupplierBikePayment[]
+  events   SupplierBikeChequeEvent[]
+
+  @@index([organizationId, status, chequeDate])
+  @@index([supplierId])
+}
+
+model SupplierBikeChequeEvent {
+  id         String             @id @default(uuid())
+  chequeId   String
+  cheque     SupplierBikeCheque @relation(fields: [chequeId], references: [id], onDelete: Cascade)
+  fromStatus BikeChequeStatus?
+  toStatus   BikeChequeStatus
+  note       String?
+  userName   String?
+  createdAt  DateTime           @default(now())
+
+  @@index([chequeId])
 }

@@ -1,8 +1,10 @@
 import { notFound, redirect } from "next/navigation"
 import { getAuthSession } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import { hasPermission } from "@/lib/permissions"
+import { hasAnyPermission, hasPermission } from "@/lib/permissions"
 import { SaleOverview } from "@/components/sales/sale-overview"
+import { getSaleDocuments } from "@/app/actions/documents"
+import { getCommissionSyncWarning } from "@/app/actions/do-commission"
 
 export const instant = false
 
@@ -78,6 +80,7 @@ export default async function SaleDetailPage({ params }: SalePageProps) {
         },
       },
       financeDetail: true,
+      downPaymentPayments: { orderBy: { paymentDate: "asc" } },
       dmtRegistration: { include: { ownerCustomer: { select: { name: true } } } },
     },
   })
@@ -86,5 +89,41 @@ export default async function SaleDetailPage({ params }: SalePageProps) {
     notFound()
   }
 
-  return <SaleOverview sale={sale as any} canCancel={hasPermission(session.user, "CANCEL_SALE")} />
+  // Delivery / Delivery Order / RMV documents (null when this user may not see them, or the sale is outside their branch).
+  const documents = await getSaleDocuments(saleId)
+  // Owner only: the finance commission did not follow a lower DO (hand-entered or already received).
+  const commissionWarning = await getCommissionSyncWarning(saleId)
+
+  // The customer owes additional down payment when a Delivery Order was lower than the finance amount.
+  const hasExtraDownPayment = sale.additionalDownPaymentDue > 0 || sale.downPaymentPayments.length > 0
+  const additionalDownPayment = hasExtraDownPayment
+    ? {
+        saleId: sale.id,
+        invoiceNumber: sale.invoiceNumber,
+        downPayment: sale.downPayment,
+        originalFinanceAmount: sale.originalFinanceAmount,
+        financeAmount: sale.financeAmount,
+        due: sale.additionalDownPaymentDue,
+        paid: sale.additionalDownPaymentPaid,
+        payments: sale.downPaymentPayments.map((p) => ({
+          id: p.id,
+          amount: p.amount,
+          method: p.method,
+          paymentDate: p.paymentDate.toISOString(),
+          reference: p.reference,
+          receivedByName: p.receivedByName,
+        })),
+      }
+    : null
+
+  return (
+    <SaleOverview
+      sale={sale as any}
+      canCancel={hasPermission(session.user, "CANCEL_SALE")}
+      documents={documents.success ? documents.data : null}
+      additionalDownPayment={additionalDownPayment}
+      commissionWarning={commissionWarning}
+      canRecordDownPayment={hasAnyPermission(session.user, ["CREATE_SALE", "MANAGE_DOCUMENTS"]) && sale.status !== "CANCELLED"}
+    />
+  )
 }

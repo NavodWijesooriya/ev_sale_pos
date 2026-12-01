@@ -3,16 +3,21 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { CheckCircle2, Copy, Download, Handshake, Lock, LockOpen, LoaderCircle, Undo2 } from "lucide-react"
+import { AlertTriangle, ChevronDown, ChevronRight, Download, Handshake, Lock, LockOpen, LoaderCircle } from "lucide-react"
 import {
   closeSupplierMonth,
   copyLastMonthTargets,
-  markSupplierCommissionReceived,
+  editCommissionReceipt,
+  getCommissionBikes,
+  recordCommissionReceipt,
   reopenSupplierMonth,
   setSupplierTarget,
-  undoSupplierCommissionReceived,
-  type SupplierCommissionReport,
-  type SupplierCommissionRow,
+  voidCommissionReceipt,
+  type CommissionBikeLine,
+  type CommissionReceiptLine,
+  type CommissionStatement,
+  type CommissionStatementRow,
+  type CommissionStatus,
 } from "@/app/actions/supplier-commission"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -23,17 +28,48 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { downloadCsv } from "@/lib/csv"
 import { formatLKR } from "@/lib/currency"
 
-/** Owner-only: monthly supplier targets, the commission each supplier owes, closing a month and recording receipts. */
-export function SupplierCommissionView({ report }: { report: SupplierCommissionReport }) {
+const STATUS_LABEL: Record<CommissionStatus, string> = {
+  NONE: "No commission",
+  PENDING: "Pending",
+  PARTLY: "Partly received",
+  RECEIVED: "Received",
+  OVER: "Over",
+}
+
+const STATUS_STYLE: Record<CommissionStatus, string> = {
+  NONE: "border-border text-muted-foreground",
+  PENDING: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  PARTLY: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400",
+  RECEIVED: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  OVER: "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-400",
+}
+
+const METHOD_LABEL: Record<string, string> = { Cash: "Cash", BankTransfer: "Bank transfer", CHEQUE: "Cheque" }
+const selectClass = "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Colombo" })
+const day = (iso: string) => iso.slice(0, 10)
+
+type ReceiptDialog =
+  | { kind: "record"; row: CommissionStatementRow }
+  | { kind: "edit"; row: CommissionStatementRow; receipt: CommissionReceiptLine }
+  | { kind: "void"; row: CommissionStatementRow; receipt: CommissionReceiptLine }
+
+/** Owner-only: what each supplier owes the dealership per month (from the target slabs), and what has been received. */
+export function SupplierCommissionView({ statement, filters }: { statement: CommissionStatement; filters: { supplierId: string; status: string } }) {
   const router = useRouter()
   const [busy, setBusy] = React.useState<string | null>(null)
-  const [receiveFor, setReceiveFor] = React.useState<SupplierCommissionRow | null>(null)
-  const [receivedDate, setReceivedDate] = React.useState(() => new Date().toLocaleDateString("en-CA"))
-  const [reference, setReference] = React.useState("")
-  const [receiveError, setReceiveError] = React.useState<string | null>(null)
-  const [confirmReopen, setConfirmReopen] = React.useState(false)
-  const [confirmClose, setConfirmClose] = React.useState(false)
-  const closed = Boolean(report.closed)
+  const [open, setOpen] = React.useState<string | null>(null)
+  const [bikes, setBikes] = React.useState<Record<string, CommissionBikeLine[] | "loading">>({})
+  const [dialog, setDialog] = React.useState<ReceiptDialog | null>(null)
+  const [monthAction, setMonthAction] = React.useState<{ kind: "close" | "reopen"; row: CommissionStatementRow } | null>(null)
+
+  // The filter controls are plain inputs; each change reloads the page with the new query string.
+  function go(next: Partial<{ supplier: string; status: string; from: string; to: string }>) {
+    const query = new URLSearchParams()
+    const merged = { supplier: filters.supplierId, status: filters.status, from: statement.from, to: statement.to, ...next }
+    for (const [key, value] of Object.entries(merged)) if (value) query.set(key, value)
+    router.push(`/dashboard/suppliers/commission?${query.toString()}`)
+  }
 
   async function run(label: string, action: () => Promise<{ success: boolean; error?: string; message?: string }>) {
     setBusy(label)
@@ -48,50 +84,44 @@ export function SupplierCommissionView({ report }: { report: SupplierCommissionR
     return result.success
   }
 
-  async function saveTarget(row: SupplierCommissionRow, raw: string) {
-    const value = raw.trim() === "" ? 0 : Number(raw)
-    if (!Number.isInteger(value) || value < 0) return toast.error("The target must be a whole number of bikes (0 or more).")
-    if (value === row.targetUnits) return
-    await run(`target-${row.supplierId}`, () => setSupplierTarget({ supplierId: row.supplierId, month: report.month, targetUnits: value }))
-  }
-
-  async function submitReceived() {
-    if (!receiveFor) return
-    setReceiveError(null)
-    setBusy("received")
-    const result = await markSupplierCommissionReceived({
-      supplierId: receiveFor.supplierId,
-      month: report.month,
-      receivedAt: receivedDate,
-      reference,
-    })
-    setBusy(null)
-    if (result.success) {
-      toast.success(result.message)
-      setReceiveFor(null)
-      router.refresh()
-    } else {
-      setReceiveError(result.error)
+  async function toggle(row: CommissionStatementRow) {
+    if (open === row.key) return setOpen(null)
+    setOpen(row.key)
+    if (!bikes[row.key]) {
+      setBikes((current) => ({ ...current, [row.key]: "loading" }))
+      const lines = await getCommissionBikes({ supplierId: row.supplierId, month: row.month })
+      setBikes((current) => ({ ...current, [row.key]: lines }))
     }
   }
 
+  async function saveTarget(row: CommissionStatementRow, raw: string) {
+    const value = raw.trim() === "" ? 0 : Number(raw)
+    if (!Number.isInteger(value) || value < 0) return toast.error("The target must be a whole number of bikes (0 or more).")
+    if (value === row.targetUnits) return
+    await run(`target-${row.key}`, () => setSupplierTarget({ supplierId: row.supplierId, month: row.month, targetUnits: value }))
+  }
+
   function exportCsv() {
-    downloadCsv(`supplier_commission_${report.month}.csv`, [
-      ["Month", "Supplier", "Target (bikes)", "Units sold", "Achievement %", "Slab", "Per unit (Rs.)", "Total commission (Rs.)", "Status", "Received on", "Reference"],
-      ...report.rows.map((row) => [
-        report.month,
+    downloadCsv(`supplier_commission_${statement.from}_to_${statement.to}.csv`, [
+      ["Month", "Supplier", "Bikes sold", "Target", "Achievement %", "Slab", "Expected (Rs.)", "Received (Rs.)", "Difference (Rs.)", "Status", "Review", "Receipts (date / amount / method / reference)"],
+      ...statement.rows.map((row) => [
+        row.month,
         row.supplierName,
-        row.targetUnits,
         row.unitsSold,
-        row.achievementPercent,
+        row.targetUnits,
+        row.targetUnits > 0 ? row.achievementPercent : "",
         row.slabText,
-        row.amountPerUnit,
-        row.totalCommission,
-        closed ? "Closed" : "Open",
-        row.received ? row.received.receivedAt.slice(0, 10) : "",
-        row.received?.reference ?? "",
+        row.expected,
+        row.received,
+        row.difference,
+        STATUS_LABEL[row.status],
+        row.reviewNote ?? "",
+        row.receipts
+          .filter((r) => r.status === "ACTIVE")
+          .map((r) => `${day(r.receivedAt)} / ${r.amount} / ${METHOD_LABEL[r.method ?? ""] ?? "-"} / ${r.reference ?? ""}`)
+          .join(" | "),
       ]),
-      ["", "TOTAL", report.totals.targetUnits, report.totals.unitsSold, "", "", "", report.totals.commission, "", "", ""],
+      ["", "TOTAL", statement.totals.unitsSold, "", "", "", statement.totals.expected, statement.totals.received, statement.totals.difference, "", "", ""],
     ])
   }
 
@@ -105,274 +135,403 @@ export function SupplierCommissionView({ report }: { report: SupplierCommissionR
           <div className="space-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">Supplier Commission</h1>
             <p className="text-sm text-muted-foreground">
-              What each supplier owes the dealership for hitting its monthly target. Owner only; slabs are in Settings.
+              What each supplier owes the dealership each month for hitting its bike target, and what has been received. Owner only; slabs are in Settings.
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1">
-            <Label htmlFor="commission-month" className="text-xs">
-              Month
-            </Label>
-            <Input
-              id="commission-month"
-              type="month"
-              className="w-44"
-              value={report.month}
-              onChange={(event) => event.target.value && router.push(`/dashboard/suppliers/commission?month=${event.target.value}`)}
-            />
-          </div>
-          <Button type="button" variant="outline" size="sm" onClick={exportCsv} data-testid="export-supplier-commission">
-            <Download className="size-3.5" /> CSV
-          </Button>
-        </div>
+        <Button type="button" variant="outline" size="sm" onClick={exportCsv} data-testid="export-supplier-commission">
+          <Download className="size-3.5" /> CSV
+        </Button>
       </header>
 
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryCard label="Expected" value={formatLKR(statement.totals.expected)} hint="From the slabs, for the rows shown" testId="commission-expected" />
+        <SummaryCard label="Received" value={formatLKR(statement.totals.received)} hint="Active receipts only" testId="commission-received" />
+        <SummaryCard label="Still to receive" value={formatLKR(statement.totals.pending)} hint="Expected minus received, where short" testId="commission-pending" />
+        <SummaryCard label="Bikes counted" value={String(statement.totals.unitsSold)} hint="Completed sales of the supplier's bikes" testId="commission-units" />
+      </div>
+
       <Card>
-        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0">
+        <CardHeader className="space-y-3">
           <div>
-            <CardTitle className="flex items-center gap-2">
-              {report.monthLabel}
-              {closed ? (
-                <span data-testid="month-closed-badge" className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                  <Lock className="size-3" /> Closed
-                </span>
-              ) : (
-                <span className="rounded-full border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">Open</span>
-              )}
-            </CardTitle>
+            <CardTitle>Monthly statement</CardTitle>
             <CardDescription>
-              Units sold = completed sales of bikes from that supplier (cancelled sales are not counted). Achievement = units sold ÷ target.
-              {closed && report.closed && (
-                <>
-                  {" "}
-                  Closed on {report.closed.closedAt.slice(0, 10)}
-                  {report.closed.closedByName ? ` by ${report.closed.closedByName}` : ""}: later changes to slabs, targets or sales do not alter it.
-                </>
-              )}
+              One row per supplier per month. Cancelled sales are not counted; if one is cancelled after the money was settled, the row is flagged for review and the received amounts are left alone.
             </CardDescription>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {!closed && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                disabled={!report.canCopyPrevious || busy !== null}
-                onClick={() => run("copy", () => copyLastMonthTargets(report.month))}
-                data-testid="copy-targets"
-              >
-                {busy === "copy" ? <LoaderCircle className="size-3.5 animate-spin" /> : <Copy className="size-3.5" />}
-                Copy last month&apos;s targets
-              </Button>
-            )}
-            {closed ? (
-              <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setConfirmReopen(true)} data-testid="reopen-month">
-                <LockOpen className="size-3.5" /> Reopen month
-              </Button>
-            ) : (
-              <Button type="button" size="sm" className="gap-1.5" disabled={report.isFuture || busy !== null} onClick={() => setConfirmClose(true)} data-testid="close-month">
-                <Lock className="size-3.5" /> Close month
-              </Button>
-            )}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-1">
+              <Label htmlFor="cs-supplier" className="text-xs">Supplier</Label>
+              <select id="cs-supplier" className={selectClass} value={filters.supplierId} onChange={(e) => go({ supplier: e.target.value })}>
+                <option value="">All suppliers</option>
+                {statement.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="cs-status" className="text-xs">Status</Label>
+              <select id="cs-status" className={selectClass} value={filters.status} onChange={(e) => go({ status: e.target.value })}>
+                <option value="">All</option>
+                {(["PENDING", "PARTLY", "RECEIVED", "OVER", "NONE"] as CommissionStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="cs-from" className="text-xs">From month</Label>
+              <Input id="cs-from" type="month" className="h-9" value={statement.from} onChange={(e) => e.target.value && go({ from: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="cs-to" className="text-xs">To month</Label>
+              <Input id="cs-to" type="month" className="h-9" value={statement.to} onChange={(e) => e.target.value && go({ to: e.target.value })} />
+            </div>
           </div>
         </CardHeader>
         <CardContent>
           <Table data-testid="supplier-commission-table">
             <TableHeader>
               <TableRow>
+                <TableHead className="w-8" />
+                <TableHead>Month</TableHead>
                 <TableHead>Supplier</TableHead>
-                <TableHead className="text-right">Target (bikes)</TableHead>
-                <TableHead className="text-right">Units sold</TableHead>
-                <TableHead className="text-right">Achievement</TableHead>
-                <TableHead>Slab paid</TableHead>
-                <TableHead className="text-right">Total commission</TableHead>
+                <TableHead className="text-right">Sold</TableHead>
+                <TableHead className="text-right">Target</TableHead>
+                <TableHead className="text-right">Achieved</TableHead>
+                <TableHead>Slab</TableHead>
+                <TableHead className="text-right">Expected</TableHead>
                 <TableHead className="text-right">Received</TableHead>
+                <TableHead className="text-right">Difference</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {report.rows.length === 0 && (
+              {statement.rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                    {closed ? "No supplier had a target or sales this month." : "No suppliers yet. Add suppliers under Supplier Management."}
+                  <TableCell colSpan={12} className="py-8 text-center text-muted-foreground">
+                    No supplier has sales, a target or receipts in these months.
                   </TableCell>
                 </TableRow>
               )}
-              {report.rows.map((row) => (
-                <TableRow key={row.supplierId} data-testid="supplier-commission-row">
-                  <TableCell className="font-medium">{row.supplierName}</TableCell>
-                  <TableCell className="text-right">
-                    {closed ? (
-                      row.targetUnits
-                    ) : (
-                      <Input
-                        key={`${row.supplierId}-${row.targetUnits}`}
-                        type="number"
-                        min={0}
-                        step={1}
-                        inputMode="numeric"
-                        aria-label={`Target for ${row.supplierName}`}
-                        defaultValue={row.targetUnits || ""}
-                        placeholder="-"
-                        className="ml-auto h-8 w-24 text-right"
-                        disabled={busy !== null}
-                        onBlur={(event) => saveTarget(row, event.target.value)}
-                        onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-                      />
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">{row.unitsSold}</TableCell>
-                  <TableCell className="text-right">{row.targetUnits > 0 ? `${row.achievementPercent}%` : "No target"}</TableCell>
-                  <TableCell className="text-muted-foreground">{row.slabText}</TableCell>
-                  <TableCell className="text-right font-semibold">{formatLKR(row.totalCommission)}</TableCell>
-                  <TableCell className="text-right">
-                    {row.received ? (
-                      <div className="flex flex-col items-end gap-0.5 text-xs">
-                        <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
-                          <CheckCircle2 className="size-3.5" /> Received {row.received.receivedAt.slice(0, 10)}
-                        </span>
-                        {row.received.reference && <span className="text-muted-foreground">Ref {row.received.reference}</span>}
-                        {row.received.amount !== row.totalCommission && (
-                          <span className="text-amber-600">Received {formatLKR(row.received.amount)}; figure changed</span>
-                        )}
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-                          onClick={() => run(`undo-${row.supplierId}`, () => undoSupplierCommissionReceived({ supplierId: row.supplierId, month: report.month }))}
-                        >
-                          <Undo2 className="size-3" /> Undo
+              {statement.rows.map((row) => {
+                const expanded = open === row.key
+                const lines = bikes[row.key]
+                return (
+                  <React.Fragment key={row.key}>
+                    <TableRow data-testid="supplier-commission-row" data-supplier={row.supplierName} data-month={row.month} className={row.needsReview ? "bg-amber-500/5" : undefined}>
+                      <TableCell>
+                        <button type="button" aria-label={expanded ? "Hide details" : "Show details"} className="text-muted-foreground hover:text-foreground" onClick={() => toggle(row)}>
+                          {expanded ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
                         </button>
-                      </div>
-                    ) : row.totalCommission > 0 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setReceiveFor(row)
-                          setReference("")
-                          setReceiveError(null)
-                        }}
-                      >
-                        Mark received
-                      </Button>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">-</span>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap font-medium">
+                        {row.monthLabel}
+                        {row.closed && <Lock className="ml-1 inline size-3 text-muted-foreground" aria-label="Closed" />}
+                      </TableCell>
+                      <TableCell>{row.supplierName}</TableCell>
+                      <TableCell className="text-right" data-testid="row-units">{row.unitsSold}</TableCell>
+                      <TableCell className="text-right">
+                        {row.closed ? (
+                          row.targetUnits || "-"
+                        ) : (
+                          <Input
+                            key={`${row.key}-${row.targetUnits}`}
+                            type="number"
+                            min={0}
+                            step={1}
+                            inputMode="numeric"
+                            aria-label={`Target for ${row.supplierName} in ${row.monthLabel}`}
+                            defaultValue={row.targetUnits || ""}
+                            placeholder="-"
+                            className="ml-auto h-8 w-20 text-right"
+                            disabled={busy !== null}
+                            onBlur={(event) => saveTarget(row, event.target.value)}
+                            onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+                          />
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">{row.targetUnits > 0 ? `${row.achievementPercent}%` : "No target"}</TableCell>
+                      <TableCell className="whitespace-nowrap text-muted-foreground">{row.slabText}</TableCell>
+                      <TableCell className="text-right font-semibold" data-testid="row-expected">{formatLKR(row.expected)}</TableCell>
+                      <TableCell className="text-right" data-testid="row-received">{formatLKR(row.received)}</TableCell>
+                      <TableCell className={`text-right ${row.difference < -0.005 ? "text-amber-600" : row.difference > 0.005 ? "text-violet-600" : "text-muted-foreground"}`}>
+                        {row.difference === 0 ? "-" : formatLKR(row.difference)}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col items-start gap-1">
+                          <span data-testid="row-status" className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${STATUS_STYLE[row.status]}`}>
+                            {STATUS_LABEL[row.status]}
+                          </span>
+                          {row.needsReview && (
+                            <span data-testid="row-review" title={row.reviewNote ?? ""} className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                              <AlertTriangle className="size-3" /> Review
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button type="button" size="sm" variant="outline" onClick={() => setDialog({ kind: "record", row })} data-testid="record-received">
+                          Record received
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                    {expanded && (
+                      <TableRow className="bg-muted/20 hover:bg-muted/20">
+                        <TableCell />
+                        <TableCell colSpan={11} className="space-y-4 py-4 whitespace-normal">
+                          {row.reviewNote && (
+                            <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-sm text-amber-800 dark:text-amber-300">{row.reviewNote}</p>
+                          )}
+                          <div>
+                            <p className="mb-1 text-sm font-medium">Bikes sold in {row.monthLabel}</p>
+                            {lines === "loading" || !lines ? (
+                              <p className="text-sm text-muted-foreground">Loading...</p>
+                            ) : lines.length === 0 ? (
+                              <p className="text-sm text-muted-foreground">No sales of this supplier&apos;s bikes this month.</p>
+                            ) : (
+                              <ul className="space-y-0.5 text-sm" data-testid="commission-bikes">
+                                {lines.map((line, index) => (
+                                  <li key={`${line.saleId}-${index}`} className={line.counted ? "" : "text-muted-foreground line-through"}>
+                                    {day(line.saleDate)} · {line.invoiceNumber} · {line.modelName} · {line.chassisNumber}
+                                    {!line.counted && " (cancelled, not counted)"}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                          <div>
+                            <p className="mb-1 text-sm font-medium">Receipts</p>
+                            {row.receipts.length === 0 ? (
+                              <p className="text-sm text-muted-foreground">Nothing received yet.</p>
+                            ) : (
+                              <ul className="space-y-1 text-sm" data-testid="commission-receipts">
+                                {row.receipts.map((receipt) => (
+                                  <li key={receipt.id} className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${receipt.status === "VOIDED" ? "text-muted-foreground line-through" : ""}`}>
+                                    <span className="font-medium">{formatLKR(receipt.amount)}</span>
+                                    <span>{day(receipt.receivedAt)}</span>
+                                    <span>{METHOD_LABEL[receipt.method ?? ""] ?? "-"}</span>
+                                    {receipt.reference && <span>Ref {receipt.reference}</span>}
+                                    {receipt.note && <span className="text-muted-foreground">{receipt.note}</span>}
+                                    {receipt.editReason && receipt.status === "ACTIVE" && <span className="text-xs text-muted-foreground no-underline">Edited: {receipt.editReason}</span>}
+                                    {receipt.status === "VOIDED" ? (
+                                      <span className="text-xs no-underline">Voided: {receipt.voidReason}</span>
+                                    ) : (
+                                      <span className="flex gap-2 text-xs">
+                                        <button type="button" className="text-primary hover:underline" onClick={() => setDialog({ kind: "edit", row, receipt })}>Edit</button>
+                                        <button type="button" className="text-red-600 hover:underline" onClick={() => setDialog({ kind: "void", row, receipt })}>Void</button>
+                                      </span>
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {!row.closed && (
+                              <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => run("copy", () => copyLastMonthTargets(row.month))}>
+                                Copy last month&apos;s targets
+                              </Button>
+                            )}
+                            {row.closed ? (
+                              <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => setMonthAction({ kind: "reopen", row })} data-testid="reopen-month">
+                                <LockOpen className="size-3.5" /> Reopen {row.monthLabel}
+                              </Button>
+                            ) : (
+                              <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => setMonthAction({ kind: "close", row })} data-testid="close-month">
+                                <Lock className="size-3.5" /> Close {row.monthLabel}
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
                     )}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {report.rows.length > 0 && (
+                  </React.Fragment>
+                )
+              })}
+              {statement.rows.length > 0 && (
                 <TableRow className="bg-muted/30 font-semibold">
-                  <TableCell>Total</TableCell>
-                  <TableCell className="text-right">{report.totals.targetUnits}</TableCell>
-                  <TableCell className="text-right">{report.totals.unitsSold}</TableCell>
                   <TableCell />
-                  <TableCell />
-                  <TableCell className="text-right" data-testid="commission-total">
-                    {formatLKR(report.totals.commission)}
-                  </TableCell>
-                  <TableCell className="text-right text-xs font-normal text-muted-foreground">{formatLKR(report.totals.received)} received</TableCell>
+                  <TableCell colSpan={2}>Total</TableCell>
+                  <TableCell className="text-right">{statement.totals.unitsSold}</TableCell>
+                  <TableCell colSpan={3} />
+                  <TableCell className="text-right" data-testid="commission-total">{formatLKR(statement.totals.expected)}</TableCell>
+                  <TableCell className="text-right">{formatLKR(statement.totals.received)}</TableCell>
+                  <TableCell className="text-right">{statement.totals.difference === 0 ? "-" : formatLKR(statement.totals.difference)}</TableCell>
+                  <TableCell colSpan={2} />
                 </TableRow>
               )}
             </TableBody>
           </Table>
 
           <div className="mt-4 rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
-            <p className="mb-1 font-medium text-foreground">{closed ? "Slabs used when this month was closed" : "Current slabs"}</p>
+            <p className="mb-1 font-medium text-foreground">Current slabs (a closed month keeps the slabs it was closed with)</p>
             <p>
-              {report.slabs.length === 0
+              {statement.slabs.length === 0
                 ? "None"
-                : report.slabs.map((slab) => `${slab.fromPercent}%+ → Rs. ${slab.amountPerUnit.toLocaleString("en-LK")}`).join("  ·  ")}
+                : statement.slabs.map((slab) => `${slab.fromPercent}%+ → Rs. ${slab.amountPerUnit.toLocaleString("en-LK")}`).join("  ·  ")}
             </p>
           </div>
         </CardContent>
       </Card>
 
-      <Dialog open={Boolean(receiveFor)} onOpenChange={(open) => !open && busy !== "received" && setReceiveFor(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Mark commission received</DialogTitle>
-            <DialogDescription>
-              {receiveFor?.supplierName}: {receiveFor ? formatLKR(receiveFor.totalCommission) : ""} for {report.monthLabel}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="received-date">Date received</Label>
-              <Input id="received-date" type="date" value={receivedDate} onChange={(event) => setReceivedDate(event.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="received-ref">Reference (cheque / transfer no.)</Label>
-              <Input id="received-ref" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} />
-            </div>
-            {receiveError && <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-sm text-red-600">{receiveError}</p>}
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setReceiveFor(null)} disabled={busy === "received"}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={submitReceived} disabled={busy === "received"} data-testid="confirm-received">
-              {busy === "received" && <LoaderCircle className="size-4 animate-spin" />} Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {dialog && <ReceiptDialogs key={`${dialog.kind}-${dialog.row.key}`} dialog={dialog} onClose={() => setDialog(null)} onDone={() => { setDialog(null); router.refresh() }} />}
 
-      <Dialog open={confirmClose} onOpenChange={setConfirmClose}>
+      <Dialog open={Boolean(monthAction)} onOpenChange={(value) => !value && setMonthAction(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Close {report.monthLabel}?</DialogTitle>
+            <DialogTitle>{monthAction?.kind === "close" ? "Close" : "Reopen"} {monthAction?.row.monthLabel}?</DialogTitle>
             <DialogDescription>
-              The figures and the slabs used are saved. Later changes to slabs, targets or sales will not alter this month. You can reopen it if needed.
+              {monthAction?.kind === "close"
+                ? "The figures and the slabs used are saved. Later changes to slabs or targets will not alter this month. You can reopen it if needed."
+                : "The saved snapshot is deleted and the month is calculated live again with today's slabs and targets. The reopening is recorded in the audit log. Receipts are kept."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setConfirmClose(false)}>
-              Cancel
-            </Button>
+            <Button type="button" variant="outline" onClick={() => setMonthAction(null)}>Cancel</Button>
             <Button
               type="button"
-              data-testid="confirm-close-month"
               disabled={busy !== null}
+              data-testid="confirm-month-action"
+              variant={monthAction?.kind === "reopen" ? "destructive" : "default"}
               onClick={async () => {
-                if (await run("close", () => closeSupplierMonth(report.month))) setConfirmClose(false)
+                if (!monthAction) return
+                const { kind, row } = monthAction
+                if (await run(kind, () => (kind === "close" ? closeSupplierMonth(row.month) : reopenSupplierMonth(row.month)))) setMonthAction(null)
               }}
             >
-              {busy === "close" && <LoaderCircle className="size-4 animate-spin" />} Close month
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={confirmReopen} onOpenChange={setConfirmReopen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Reopen {report.monthLabel}?</DialogTitle>
-            <DialogDescription>
-              The saved snapshot is deleted and the month is calculated live again with today&apos;s slabs, targets and sales. The reopening is recorded in the audit log.
-              Received records are kept.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setConfirmReopen(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              data-testid="confirm-reopen-month"
-              disabled={busy !== null}
-              onClick={async () => {
-                if (await run("reopen", () => reopenSupplierMonth(report.month))) setConfirmReopen(false)
-              }}
-            >
-              {busy === "reopen" && <LoaderCircle className="size-4 animate-spin" />} Reopen month
+              {busy !== null && <LoaderCircle className="size-4 animate-spin" />} {monthAction?.kind === "close" ? "Close month" : "Reopen month"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+function SummaryCard({ label, value, hint, testId }: { label: string; value: string; hint: string; testId: string }) {
+  return (
+    <Card>
+      <CardContent className="space-y-1 p-4">
+        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+        <p className="text-2xl font-semibold" data-testid={testId}>{value}</p>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </CardContent>
+    </Card>
+  )
+}
+
+function ReceiptDialogs({ dialog, onClose, onDone }: { dialog: ReceiptDialog; onClose: () => void; onDone: () => void }) {
+  const { row } = dialog
+  const receipt = dialog.kind === "record" ? null : dialog.receipt
+  const remaining = Math.max(0, row.expected - row.received)
+  const [amount, setAmount] = React.useState(receipt ? String(receipt.amount) : remaining > 0 ? String(remaining) : "")
+  const [date, setDate] = React.useState(receipt ? day(receipt.receivedAt) : today())
+  const [method, setMethod] = React.useState(receipt?.method ?? "BankTransfer")
+  const [reference, setReference] = React.useState(receipt?.reference ?? "")
+  const [note, setNote] = React.useState(receipt?.note ?? "")
+  const [reason, setReason] = React.useState("")
+  const [saving, setSaving] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  const [confirmOver, setConfirmOver] = React.useState(false)
+
+  async function submit() {
+    setError(null)
+    setSaving(true)
+    let result: { success: boolean; error?: string; message?: string; needsConfirm?: boolean }
+    if (dialog.kind === "void") {
+      result = await voidCommissionReceipt({ receiptId: dialog.receipt.id, reason })
+    } else if (dialog.kind === "edit") {
+      result = await editCommissionReceipt({
+        receiptId: dialog.receipt.id,
+        receivedAt: date,
+        amount: Number(amount),
+        method: method as "Cash" | "BankTransfer" | "CHEQUE",
+        reference,
+        note,
+        reason,
+        confirmOver,
+      })
+    } else {
+      result = await recordCommissionReceipt({
+        supplierId: row.supplierId,
+        month: row.month,
+        receivedAt: date,
+        amount: Number(amount),
+        method: method as "Cash" | "BankTransfer" | "CHEQUE",
+        reference,
+        note,
+        confirmOver,
+      })
+    }
+    setSaving(false)
+    if (result.success) {
+      toast.success(result.message ?? "Saved.")
+      onDone()
+    } else {
+      setError(result.error ?? "Could not save.")
+      if (result.needsConfirm) setConfirmOver(true)
+    }
+  }
+
+  const title = dialog.kind === "record" ? "Record commission received" : dialog.kind === "edit" ? "Edit receipt" : "Void receipt"
+  return (
+    <Dialog open onOpenChange={(value) => !value && !saving && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            {row.supplierName}, {row.monthLabel}: expected {formatLKR(row.expected)}, received {formatLKR(row.received)}.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          {dialog.kind !== "void" && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cr-date">Date received *</Label>
+                  <Input id="cr-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="cr-amount">Amount (Rs.) *</Label>
+                  <Input id="cr-amount" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => { setAmount(e.target.value); setConfirmOver(false) }} />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cr-method">Method *</Label>
+                <select id="cr-method" className={selectClass} value={method} onChange={(e) => setMethod(e.target.value)}>
+                  <option value="Cash">Cash</option>
+                  <option value="BankTransfer">Bank transfer</option>
+                  <option value="CHEQUE">Cheque</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cr-ref">Reference (cheque / transfer no.)</Label>
+                <Input id="cr-ref" maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="cr-note">Note</Label>
+                <Input id="cr-note" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+              </div>
+            </>
+          )}
+          {dialog.kind !== "record" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="cr-reason">Reason *</Label>
+              <Input id="cr-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={dialog.kind === "void" ? "Why is this receipt being voided?" : "Why is it being changed?"} />
+            </div>
+          )}
+          {dialog.kind === "void" && dialog.receipt && (
+            <p className="text-sm text-muted-foreground">
+              Voiding {formatLKR(dialog.receipt.amount)} received on {day(dialog.receipt.receivedAt)} takes it out of the received total. It stays in the history.
+            </p>
+          )}
+          {error && <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-sm text-red-600">{error}</p>}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button type="button" onClick={submit} disabled={saving} variant={dialog.kind === "void" ? "destructive" : "default"} data-testid="confirm-receipt">
+            {saving && <LoaderCircle className="size-4 animate-spin" />}
+            {dialog.kind === "void" ? "Void receipt" : confirmOver ? "Confirm and save" : "Save"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

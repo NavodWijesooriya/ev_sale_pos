@@ -135,113 +135,290 @@ export async function saveSupplierSlabs(input: SlabRow[]) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Monthly report, targets, closing, received
+// Monthly statement (one row per supplier per month), receipts, bikes counted
 // ---------------------------------------------------------------------------------------------
 
-export interface SupplierCommissionRow {
+export type CommissionStatus = "NONE" | "PENDING" | "PARTLY" | "RECEIVED" | "OVER"
+
+export interface CommissionReceiptLine {
+  id: string
+  amount: number
+  receivedAt: string
+  method: string | null
+  reference: string | null
+  note: string | null
+  status: "ACTIVE" | "VOIDED"
+  editReason: string | null
+  voidReason: string | null
+  voidedAt: string | null
+  recordedByName: string | null
+}
+
+export interface CommissionStatementRow {
+  key: string
   supplierId: string
   supplierName: string
+  month: string
+  monthLabel: string
+  closed: boolean
   targetUnits: number
   unitsSold: number
   achievementPercent: number
   /** "60%+ → Rs. 22,500", or "No slab" when nothing is earned. */
   slabText: string
   amountPerUnit: number
-  totalCommission: number
-  received: { receivedAt: string; reference: string | null; amount: number } | null
+  /** What the slabs say the supplier owes for the sales that count today. */
+  expected: number
+  /** Active receipts only (voided ones never count). */
+  received: number
+  difference: number
+  status: CommissionStatus
+  /** A sale of this supplier's bikes was cancelled after the commission was closed or (part) received. */
+  needsReview: boolean
+  reviewNote: string | null
+  cancelledSales: number
+  receipts: CommissionReceiptLine[]
 }
 
-export interface SupplierCommissionReport {
-  month: string
-  monthLabel: string
-  isFuture: boolean
-  closed: { closedAt: string; closedByName: string | null } | null
-  /** The slabs the figures use: the live ladder, or the snapshot when the month is closed. */
+export interface CommissionStatementFilters {
+  supplierId?: string
+  /** "YYYY-MM"; default: five months back. */
+  from?: string
+  /** "YYYY-MM"; default: the current month. */
+  to?: string
+  status?: string
+}
+
+export interface CommissionStatement {
+  from: string
+  to: string
+  rows: CommissionStatementRow[]
+  suppliers: Array<{ id: string; name: string }>
+  totals: { expected: number; received: number; difference: number; unitsSold: number; pending: number }
   slabs: SlabRow[]
-  rows: SupplierCommissionRow[]
-  totals: { targetUnits: number; unitsSold: number; commission: number; received: number }
-  /** True when last month has targets that "copy last month's targets" could bring in. */
-  canCopyPrevious: boolean
 }
 
-export async function getSupplierCommissionReport(month?: string): Promise<SupplierCommissionReport> {
-  const owner = await requireOwner()
-  const period = resolveMonth(month)
-  const organizationId = owner.organizationId
+const STATUS_VALUES: CommissionStatus[] = ["NONE", "PENDING", "PARTLY", "RECEIVED", "OVER"]
+const MAX_MONTHS = 36
+const EPS = 0.005
+const METHODS = ["Cash", "BankTransfer", "CHEQUE"] as const
 
-  const [closedMonth, receipts] = await Promise.all([
-    prisma.supplierCommissionMonth.findUnique({
-      where: { organizationId_month: { organizationId, month: period.key } },
-      include: { lines: true },
-    }),
-    prisma.supplierCommissionReceipt.findMany({ where: { organizationId, month: period.key } }),
+function monthKeyOf(year: number, monthIndex: number) {
+  const d = new Date(Date.UTC(year, monthIndex, 1))
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`
+}
+
+function monthLabelOf(key: string) {
+  const parsed = parseMonthKey(key)!
+  return new Date(Date.UTC(parsed.year, parsed.month, 1)).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" })
+}
+
+function statusOf(expected: number, received: number): CommissionStatus {
+  if (expected <= EPS && received <= EPS) return "NONE"
+  if (received <= EPS) return "PENDING"
+  if (received < expected - EPS) return "PARTLY"
+  if (received > expected + EPS) return "OVER"
+  return "RECEIVED"
+}
+
+/** The statement rows for the months in range. Pure reads: nothing is written. */
+async function buildStatement(client: Client, organizationId: string, filters: CommissionStatementFilters): Promise<CommissionStatement> {
+  const current = colomboMonthKey(new Date())
+  const parsedTo = parseMonthKey(filters.to) ?? parseMonthKey(current)!
+  const defaultFrom = new Date(Date.UTC(parsedTo.year, parsedTo.month - 5, 1))
+  const parsedFrom = parseMonthKey(filters.from) ?? { year: defaultFrom.getUTCFullYear(), month: defaultFrom.getUTCMonth() }
+  let startIndex = parsedFrom.year * 12 + parsedFrom.month
+  const endIndex = parsedTo.year * 12 + parsedTo.month
+  if (startIndex > endIndex) startIndex = endIndex
+  if (endIndex - startIndex + 1 > MAX_MONTHS) startIndex = endIndex - MAX_MONTHS + 1
+  const months: string[] = []
+  for (let i = startIndex; i <= endIndex; i++) months.push(monthKeyOf(Math.floor(i / 12), i % 12))
+  const from = months[0]
+  const to = months[months.length - 1]
+  const first = colomboDayRange(parseMonthKey(from)!.year, parseMonthKey(from)!.month, 1).start
+  const lastParsed = parseMonthKey(to)!
+  const last = colomboDayRange(lastParsed.year, lastParsed.month + 1, 0).end
+
+  const supplierFilter = filters.supplierId?.trim() || undefined
+  const [liveSlabs, suppliers, targets, closedMonths, receipts, unitRows] = await Promise.all([
+    loadSlabs(client, organizationId),
+    client.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    client.supplierMonthlyTarget.findMany({ where: { organizationId, month: { gte: from, lte: to } } }),
+    client.supplierCommissionMonth.findMany({ where: { organizationId, month: { gte: from, lte: to } }, include: { lines: true } }),
+    client.supplierCommissionReceipt.findMany({ where: { organizationId, month: { gte: from, lte: to } }, orderBy: [{ receivedAt: "desc" }, { createdAt: "desc" }] }),
+    // Same count the monthly commission has always used: completed sales of bikes whose GRN came from the supplier.
+    client.$queryRaw<Array<{ supplierId: string; month: string; units: number; cancelled: number }>>`
+      SELECT g."supplierId", to_char(s."saleDate" + interval '5 hours 30 minutes', 'YYYY-MM') AS "month",
+             COUNT(*) FILTER (WHERE s."status" = 'Completed')::int AS "units",
+             COUNT(*) FILTER (WHERE s."status" = 'CANCELLED')::int AS "cancelled"
+      FROM "SaleItem" si
+      JOIN "Sale" s ON s."id" = si."saleId"
+      JOIN "Vehicle" v ON v."id" = si."vehicleId"
+      JOIN "GRN" g ON g."id" = v."grnId"
+      WHERE s."organizationId" = ${organizationId} AND g."supplierId" IS NOT NULL
+        AND s."saleDate" >= ${first} AND s."saleDate" <= ${last}
+      GROUP BY 1, 2`,
   ])
-  const receiptBySupplier = new Map(receipts.map((r) => [r.supplierId, r]))
-  const receivedOf = (supplierId: string) => {
-    const r = receiptBySupplier.get(supplierId)
-    return r ? { receivedAt: r.receivedAt.toISOString(), reference: r.reference, amount: r.amount } : null
+
+  const targetOf = new Map(targets.map((t) => [`${t.supplierId}|${t.month}`, t.targetUnits]))
+  const closedOf = new Map(closedMonths.map((m) => [m.month, m]))
+  const unitsOf = new Map(unitRows.map((u) => [`${u.supplierId}|${u.month}`, u]))
+  const receiptsOf = new Map<string, typeof receipts>()
+  for (const receipt of receipts) {
+    const key = `${receipt.supplierId}|${receipt.month}`
+    receiptsOf.set(key, [...(receiptsOf.get(key) ?? []), receipt])
   }
+  const supplierName = new Map(suppliers.map((s) => [s.id, s.name]))
 
-  let slabs: CommissionSlab[]
-  let rows: SupplierCommissionRow[]
+  const rows: CommissionStatementRow[] = []
+  for (const month of [...months].reverse()) {
+    const closed = closedOf.get(month)
+    const slabs = closed ? ((closed.slabsSnapshot as unknown as CommissionSlab[]) ?? []) : liveSlabs
+    const ids = new Set<string>()
+    for (const s of suppliers) ids.add(s.id)
+    for (const r of receipts) if (r.month === month) ids.add(r.supplierId)
+    for (const id of ids) {
+      if (supplierFilter && id !== supplierFilter) continue
+      const key = `${id}|${month}`
+      const line = closed?.lines.find((l) => l.supplierId === id)
+      const live = unitsOf.get(key)
+      const units = live?.units ?? 0
+      const cancelled = live?.cancelled ?? 0
+      const target = closed ? (line?.targetUnits ?? 0) : (targetOf.get(key) ?? 0)
+      const list = receiptsOf.get(key) ?? []
+      if (units === 0 && target === 0 && list.length === 0 && !line) continue
 
-  if (closedMonth) {
-    slabs = (closedMonth.slabsSnapshot as unknown as CommissionSlab[]) ?? []
-    rows = closedMonth.lines
-      .map((line) => ({
-        supplierId: line.supplierId,
-        supplierName: line.supplierName,
-        targetUnits: line.targetUnits,
-        unitsSold: line.unitsSold,
-        achievementPercent: line.achievementPercent,
-        slabText: slabLabel(line.slabFromPercent === null ? null : { fromPercent: line.slabFromPercent, amountPerUnit: line.amountPerUnit }),
-        amountPerUnit: line.amountPerUnit,
-        totalCommission: line.totalCommission,
-        received: receivedOf(line.supplierId),
-      }))
-      .sort((a, b) => a.supplierName.localeCompare(b.supplierName))
-  } else {
-    const [liveSlabs, suppliers, targets, units] = await Promise.all([
-      loadSlabs(prisma, organizationId),
-      prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-      prisma.supplierMonthlyTarget.findMany({ where: { organizationId, month: period.key } }),
-      unitsBySupplier(prisma, organizationId, period.first, period.last),
-    ])
-    slabs = liveSlabs
-    const targetBySupplier = new Map(targets.map((t) => [t.supplierId, t.targetUnits]))
-    rows = suppliers.map((supplier) => {
-      const figures = computeSupplierCommission(slabs, units.get(supplier.id) ?? 0, targetBySupplier.get(supplier.id) ?? 0)
-      return {
-        supplierId: supplier.id,
-        supplierName: supplier.name,
+      const figures = computeSupplierCommission(slabs, units, target)
+      const received = round2(list.filter((r) => r.status === "ACTIVE").reduce((sum, r) => sum + r.amount, 0))
+      const expected = round2(figures.totalCommission)
+      const status = statusOf(expected, received)
+      // A cancelled sale only needs a second look when the money side was already settled on the old figure.
+      let reviewNote: string | null = null
+      if (closed && line && line.unitsSold !== units) {
+        reviewNote = `Closed with ${line.unitsSold} bike(s) (Rs. ${line.totalCommission.toLocaleString("en-LK")}); now ${units} count after a sale change.`
+      } else if (cancelled > 0 && received > EPS && Math.abs(received - expected) > EPS) {
+        reviewNote = `${cancelled} sale(s) of this supplier's bikes were cancelled; expected was recalculated, received amounts were not touched.`
+      }
+      rows.push({
+        key,
+        supplierId: id,
+        supplierName: supplierName.get(id) ?? list[0]?.supplierName ?? line?.supplierName ?? "Supplier",
+        month,
+        monthLabel: monthLabelOf(month),
+        closed: Boolean(closed),
         targetUnits: figures.targetUnits,
         unitsSold: figures.unitsSold,
         achievementPercent: figures.achievementPercent,
         slabText: slabLabel(figures.slab),
         amountPerUnit: figures.amountPerUnit,
-        totalCommission: figures.totalCommission,
-        received: receivedOf(supplier.id),
-      }
-    })
+        expected,
+        received,
+        difference: round2(received - expected),
+        status,
+        needsReview: reviewNote !== null,
+        reviewNote,
+        cancelledSales: cancelled,
+        receipts: list.map((r) => ({
+          id: r.id,
+          amount: r.amount,
+          receivedAt: r.receivedAt.toISOString(),
+          method: r.method,
+          reference: r.reference,
+          note: r.note,
+          status: r.status,
+          editReason: r.editReason,
+          voidReason: r.voidReason,
+          voidedAt: r.voidedAt?.toISOString() ?? null,
+          recordedByName: r.recordedByName,
+        })),
+      })
+    }
   }
 
-  const prevTargets = await prisma.supplierMonthlyTarget.count({ where: { organizationId, month: period.prevKey } })
-
+  const wanted = STATUS_VALUES.find((s) => s === filters.status)
+  const shown = wanted ? rows.filter((row) => row.status === wanted) : rows
   return {
-    month: period.key,
-    monthLabel: period.label,
-    isFuture: period.isFuture,
-    closed: closedMonth ? { closedAt: closedMonth.closedAt.toISOString(), closedByName: closedMonth.closedByName } : null,
-    slabs,
-    rows,
+    from,
+    to,
+    rows: shown,
+    suppliers,
     totals: {
-      targetUnits: rows.reduce((sum, r) => sum + r.targetUnits, 0),
-      unitsSold: rows.reduce((sum, r) => sum + r.unitsSold, 0),
-      commission: rows.reduce((sum, r) => sum + r.totalCommission, 0),
-      received: rows.reduce((sum, r) => sum + (r.received?.amount ?? 0), 0),
+      expected: round2(shown.reduce((sum, r) => sum + r.expected, 0)),
+      received: round2(shown.reduce((sum, r) => sum + r.received, 0)),
+      difference: round2(shown.reduce((sum, r) => sum + r.difference, 0)),
+      unitsSold: shown.reduce((sum, r) => sum + r.unitsSold, 0),
+      pending: round2(shown.reduce((sum, r) => sum + (r.expected > r.received + EPS ? r.expected - r.received : 0), 0)),
     },
-    canCopyPrevious: prevTargets > 0 && !closedMonth,
+    slabs: liveSlabs,
   }
+}
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
+
+export async function getCommissionStatement(filters: CommissionStatementFilters = {}): Promise<CommissionStatement> {
+  const owner = await requireOwner()
+  return buildStatement(prisma, owner.organizationId, filters)
+}
+
+/** Owner dashboard: commission still to receive for months that have ended, plus what is building up this month. */
+export async function getSupplierCommissionPending() {
+  const owner = await requireOwner()
+  const current = colomboMonthKey(new Date())
+  const parsed = parseMonthKey(current)!
+  const start = new Date(Date.UTC(parsed.year, parsed.month - 23, 1))
+  const statement = await buildStatement(prisma, owner.organizationId, {
+    from: monthKeyOf(start.getUTCFullYear(), start.getUTCMonth()),
+    to: current,
+  })
+  let pending = 0
+  let thisMonth = 0
+  let suppliers = 0
+  for (const row of statement.rows) {
+    const open = Math.max(0, row.expected - row.received)
+    if (row.month === current) thisMonth += open
+    else if (open > EPS) {
+      pending += open
+      suppliers += 1
+    }
+  }
+  return { pending: round2(pending), thisMonth: round2(thisMonth), rows: suppliers }
+}
+
+export interface CommissionBikeLine {
+  saleId: string
+  invoiceNumber: string
+  saleDate: string
+  chassisNumber: string
+  modelName: string
+  counted: boolean
+}
+
+/** The bikes behind one statement row: sold that month (counted) and cancelled (shown, not counted). */
+export async function getCommissionBikes(input: { supplierId: string; month: string }): Promise<CommissionBikeLine[]> {
+  const owner = await requireOwner()
+  const parsed = parseMonthKey(input.month)
+  if (!parsed) return []
+  const first = colomboDayRange(parsed.year, parsed.month, 1).start
+  const last = colomboDayRange(parsed.year, parsed.month + 1, 0).end
+  const items = await prisma.saleItem.findMany({
+    where: {
+      sale: { organizationId: owner.organizationId, saleDate: { gte: first, lte: last }, status: { in: ["Completed", "CANCELLED"] } },
+      vehicle: { grn: { supplierId: input.supplierId } },
+    },
+    select: {
+      sale: { select: { id: true, invoiceNumber: true, saleDate: true, status: true } },
+      vehicle: { select: { chassisNumber: true, vehicleModel: { select: { brand: true, modelName: true } } } },
+    },
+    orderBy: { sale: { saleDate: "asc" } },
+  })
+  return items.map((item) => ({
+    saleId: item.sale.id,
+    invoiceNumber: item.sale.invoiceNumber,
+    saleDate: item.sale.saleDate.toISOString(),
+    chassisNumber: item.vehicle.chassisNumber,
+    modelName: item.vehicle.vehicleModel ? `${item.vehicle.vehicleModel.brand} ${item.vehicle.vehicleModel.modelName}` : "-",
+    counted: item.sale.status === "Completed",
+  }))
 }
 
 const targetSchema = z.object({
@@ -330,7 +507,7 @@ export async function copyLastMonthTargets(month: string) {
   }
 }
 
-/** Saves a snapshot of the month's figures and the slabs used. Later changes never alter a closed month. */
+/** Saves a snapshot of the month's figures and the slabs used (the slabs stay frozen; units still follow cancellations). */
 export async function closeSupplierMonth(month: string) {
   try {
     const owner = await requireOwner()
@@ -389,7 +566,7 @@ export async function closeSupplierMonth(month: string) {
   }
 }
 
-/** Deletes the snapshot so the month is calculated live again. Received records are kept. */
+/** Deletes the snapshot so the month is calculated live again. Receipts are kept. */
 export async function reopenSupplierMonth(month: string) {
   try {
     const owner = await requireOwner()
@@ -415,78 +592,184 @@ export async function reopenSupplierMonth(month: string) {
   }
 }
 
-const receivedSchema = z.object({
+// ---------------------------------------------------------------------------------------------
+// Receipts: record (several per month), edit and void with a reason (never deleted)
+// ---------------------------------------------------------------------------------------------
+
+const receiptFields = {
+  receivedAt: z.string().trim().min(1, "Enter the date the commission was received."),
+  amount: z.number({ error: "Enter the amount received." }).finite().gt(0, "The amount must be greater than 0.").max(1_000_000_000, "That amount is too large."),
+  method: z.enum(METHODS, { error: "Choose how it was received." }),
+  reference: z.string().trim().max(120, "The reference is too long.").optional().or(z.literal("")),
+  note: z.string().trim().max(500, "The note is too long.").optional().or(z.literal("")),
+}
+
+const recordSchema = z.object({
   supplierId: z.string().trim().min(1),
   month: z.string().regex(/^\d{4}-\d{2}$/),
-  receivedAt: z.string().trim().min(1, "Enter the date the commission was received."),
-  reference: z.string().trim().max(120, "The reference is too long.").optional().or(z.literal("")),
+  ...receiptFields,
+  /** Set after the owner saw the "more than expected" warning. */
+  confirmOver: z.boolean().optional(),
 })
 
-/** Marks one supplier's commission for the month as received (date, reference). The amount is the current total. */
-export async function markSupplierCommissionReceived(input: z.infer<typeof receivedSchema>) {
+function receiptDay(value: string) {
+  const day = parseDateKey(value)
+  if (!day) return null
+  // Noon UTC (17:30 in Colombo): the same calendar day in UTC and in Sri Lanka, so the date shows correctly everywhere.
+  return new Date(Date.UTC(day.year, day.month, day.day, 12))
+}
+
+async function monthFigures(client: Client, organizationId: string, supplierId: string, month: string) {
+  const statement = await buildStatement(client, organizationId, { from: month, to: month, supplierId })
+  return statement.rows[0] ?? null
+}
+
+export async function recordCommissionReceipt(input: z.input<typeof recordSchema>) {
   try {
     const owner = await requireOwner()
-    const data = receivedSchema.parse(input)
-    const day = parseDateKey(data.receivedAt)
-    if (!day) return { success: false as const, error: "Enter a valid date." }
-    // Noon UTC (17:30 in Colombo): the same calendar day in UTC and in Sri Lanka, so the date shows correctly everywhere.
-    const receivedAt = new Date(Date.UTC(day.year, day.month, day.day, 12))
-    const report = await getSupplierCommissionReport(data.month)
-    const row = report.rows.find((r) => r.supplierId === data.supplierId)
-    if (!row) return { success: false as const, error: "Supplier not found for this month." }
-    if (row.totalCommission <= 0) return { success: false as const, error: "There is no commission to receive for this supplier this month." }
+    const data = recordSchema.parse(input)
+    const receivedAt = receiptDay(data.receivedAt)
+    if (!receivedAt) return { success: false as const, error: "Enter a valid date." }
+    if (!parseMonthKey(data.month)) return { success: false as const, error: "Choose a valid month." }
+    const supplier = await prisma.supplier.findFirst({ where: { id: data.supplierId, organizationId: owner.organizationId }, select: { id: true, name: true } })
+    if (!supplier) return { success: false as const, error: "Supplier not found." }
+
+    const figures = await monthFigures(prisma, owner.organizationId, supplier.id, data.month)
+    const expected = figures?.expected ?? 0
+    const received = figures?.received ?? 0
+    const amount = round2(data.amount)
+    if (received + amount > expected + EPS && !data.confirmOver) {
+      return {
+        success: false as const,
+        needsConfirm: true as const,
+        error: `This would make the received total Rs. ${(received + amount).toLocaleString("en-LK")}, more than the expected Rs. ${expected.toLocaleString("en-LK")}. Confirm to record it anyway.`,
+      }
+    }
 
     await prisma.$transaction(async (tx) => {
-      await tx.supplierCommissionReceipt.upsert({
-        where: { organizationId_supplierId_month: { organizationId: owner.organizationId, supplierId: row.supplierId, month: data.month } },
-        create: {
+      const receipt = await tx.supplierCommissionReceipt.create({
+        data: {
           organizationId: owner.organizationId,
-          supplierId: row.supplierId,
-          supplierName: row.supplierName,
+          supplierId: supplier.id,
+          supplierName: supplier.name,
           month: data.month,
-          amount: row.totalCommission,
+          amount,
           receivedAt,
+          method: data.method,
           reference: data.reference || null,
+          note: data.note || null,
           recordedById: owner.id,
+          recordedByName: owner.name,
         },
-        update: { amount: row.totalCommission, receivedAt, reference: data.reference || null, recordedById: owner.id },
       })
       await recordAudit(tx, actorOf(owner), {
         action: "SUPPLIER_COMMISSION_RECEIVED",
         entityType: "SupplierCommissionReceipt",
-        entityId: row.supplierId,
-        description: `${row.supplierName}: ${data.month} commission Rs. ${row.totalCommission.toLocaleString("en-LK")} received on ${data.receivedAt}${data.reference ? ` (ref ${data.reference})` : ""}`,
+        entityId: receipt.id,
+        description: `${supplier.name}: Rs. ${amount.toLocaleString("en-LK")} of the ${data.month} commission received on ${data.receivedAt} by ${data.method}${data.reference ? ` (ref ${data.reference})` : ""}. Expected Rs. ${expected.toLocaleString("en-LK")}, received before Rs. ${received.toLocaleString("en-LK")}.`,
       })
     })
     revalidate()
-    return { success: true as const, message: `Marked received: ${row.supplierName}.` }
+    return { success: true as const, message: `Recorded Rs. ${amount.toLocaleString("en-LK")} from ${supplier.name}.` }
   } catch (error) {
-    console.error("markSupplierCommissionReceived error:", error)
-    return failure(error, "Could not mark the commission as received.")
+    console.error("recordCommissionReceipt error:", error)
+    return failure(error, "Could not record the receipt.")
   }
 }
 
-export async function undoSupplierCommissionReceived(input: { supplierId: string; month: string }) {
+const editSchema = z.object({
+  receiptId: z.string().trim().min(1),
+  ...receiptFields,
+  reason: z.string().trim().min(3, "Give a reason for the change.").max(300, "The reason is too long."),
+  confirmOver: z.boolean().optional(),
+})
+
+export async function editCommissionReceipt(input: z.input<typeof editSchema>) {
   try {
     const owner = await requireOwner()
-    const month = z.string().regex(/^\d{4}-\d{2}$/).parse(input.month)
+    const data = editSchema.parse(input)
+    const receivedAt = receiptDay(data.receivedAt)
+    if (!receivedAt) return { success: false as const, error: "Enter a valid date." }
+    const receipt = await prisma.supplierCommissionReceipt.findFirst({ where: { id: data.receiptId, organizationId: owner.organizationId } })
+    if (!receipt) return { success: false as const, error: "Receipt not found." }
+    if (receipt.status !== "ACTIVE") return { success: false as const, error: "A voided receipt cannot be edited." }
+    const amount = round2(data.amount)
+
+    const figures = await monthFigures(prisma, owner.organizationId, receipt.supplierId, receipt.month)
+    const expected = figures?.expected ?? 0
+    const others = (figures?.received ?? 0) - receipt.amount
+    if (others + amount > expected + EPS && !data.confirmOver) {
+      return {
+        success: false as const,
+        needsConfirm: true as const,
+        error: `The received total would be Rs. ${(others + amount).toLocaleString("en-LK")}, more than the expected Rs. ${expected.toLocaleString("en-LK")}. Confirm to save anyway.`,
+      }
+    }
+
     await prisma.$transaction(async (tx) => {
-      const receipt = await tx.supplierCommissionReceipt.findUnique({
-        where: { organizationId_supplierId_month: { organizationId: owner.organizationId, supplierId: input.supplierId, month } },
+      // Compare-and-set: only an ACTIVE receipt that is still as we read it can change.
+      const changed = await tx.supplierCommissionReceipt.updateMany({
+        where: { id: receipt.id, organizationId: owner.organizationId, status: "ACTIVE", updatedAt: receipt.updatedAt },
+        data: { amount, receivedAt, method: data.method, reference: data.reference || null, note: data.note || null, editReason: data.reason },
       })
-      if (!receipt) throw new Error("This commission is not marked as received.")
-      await tx.supplierCommissionReceipt.delete({ where: { id: receipt.id } })
+      if (changed.count === 0) throw new Error("This receipt was changed by someone else. Reload and try again.")
       await recordAudit(tx, actorOf(owner), {
-        action: "SUPPLIER_COMMISSION_RECEIVED_UNDONE",
+        action: "SUPPLIER_COMMISSION_RECEIPT_EDITED",
         entityType: "SupplierCommissionReceipt",
-        entityId: receipt.supplierId,
-        description: `${receipt.supplierName}: ${month} commission is no longer marked as received (was Rs. ${receipt.amount.toLocaleString("en-LK")})`,
+        entityId: receipt.id,
+        description: `${receipt.supplierName}: ${receipt.month} receipt changed from Rs. ${receipt.amount.toLocaleString("en-LK")} (${receipt.receivedAt.toISOString().slice(0, 10)}, ${receipt.method ?? "no method"}) to Rs. ${amount.toLocaleString("en-LK")} (${data.receivedAt}, ${data.method}). Reason: ${data.reason}`,
       })
     })
     revalidate()
-    return { success: true as const }
+    return { success: true as const, message: "Receipt updated." }
   } catch (error) {
-    console.error("undoSupplierCommissionReceived error:", error)
-    return failure(error, "Could not undo.")
+    console.error("editCommissionReceipt error:", error)
+    return failure(error, "Could not update the receipt.")
   }
+}
+
+const voidSchema = z.object({
+  receiptId: z.string().trim().min(1),
+  reason: z.string().trim().min(3, "Give a reason for voiding.").max(300, "The reason is too long."),
+})
+
+export async function voidCommissionReceipt(input: z.input<typeof voidSchema>) {
+  try {
+    const owner = await requireOwner()
+    const data = voidSchema.parse(input)
+    await prisma.$transaction(async (tx) => {
+      const receipt = await tx.supplierCommissionReceipt.findFirst({ where: { id: data.receiptId, organizationId: owner.organizationId } })
+      if (!receipt) throw new Error("Receipt not found.")
+      const changed = await tx.supplierCommissionReceipt.updateMany({
+        where: { id: receipt.id, organizationId: owner.organizationId, status: "ACTIVE" },
+        data: { status: "VOIDED", voidedAt: new Date(), voidedById: owner.id, voidedByName: owner.name, voidReason: data.reason },
+      })
+      if (changed.count === 0) throw new Error("This receipt is already voided.")
+      await recordAudit(tx, actorOf(owner), {
+        action: "SUPPLIER_COMMISSION_RECEIPT_VOIDED",
+        entityType: "SupplierCommissionReceipt",
+        entityId: receipt.id,
+        description: `${receipt.supplierName}: ${receipt.month} receipt of Rs. ${receipt.amount.toLocaleString("en-LK")} voided. Reason: ${data.reason}`,
+      })
+    })
+    revalidate()
+    return { success: true as const, message: "Receipt voided." }
+  } catch (error) {
+    console.error("voidCommissionReceipt error:", error)
+    return failure(error, "Could not void the receipt.")
+  }
+}
+
+/** Owner only: expected and received supplier commission per month (all suppliers), for the Income report. */
+export async function getSupplierCommissionByMonth(from: string, to: string): Promise<Array<{ month: string; expected: number; received: number }>> {
+  const owner = await requireOwner()
+  const statement = await buildStatement(prisma, owner.organizationId, { from, to })
+  const byMonth = new Map<string, { month: string; expected: number; received: number }>()
+  for (const row of statement.rows) {
+    const entry = byMonth.get(row.month) ?? { month: row.month, expected: 0, received: 0 }
+    entry.expected = round2(entry.expected + row.expected)
+    entry.received = round2(entry.received + row.received)
+    byMonth.set(row.month, entry)
+  }
+  return [...byMonth.values()]
 }

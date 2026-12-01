@@ -2,7 +2,8 @@ import { connection } from "next/server"
 import { redirect } from "next/navigation"
 import { VehicleStatus } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
-import { branchFilter, hasPermission } from "@/lib/permissions"
+import { branchFilter, hasPermission, isOwner } from "@/lib/permissions"
+import { getSupplierCommissionPending } from "@/app/actions/supplier-commission"
 import { EPSILON, isFinanceSale } from "@/lib/finance-receivables"
 import { createClient } from "@/lib/supabase/server"
 import { formatLKR } from "@/lib/currency"
@@ -21,9 +22,16 @@ import {
   Sparkles,
   Receipt,
   ArrowRight,
+  FileSignature,
+  FileCheck2,
+  FileText,
 } from "lucide-react"
 import Link from "next/link"
 import { activeSale } from "@/lib/sale-status"
+import { getDocumentsDashboardCounts } from "@/app/actions/documents"
+import { getDownPaymentBalanceSummary } from "@/app/actions/down-payments"
+import { canViewDocuments } from "@/lib/documents"
+import { loadSupplierDueSummary } from "@/lib/supplier-bike-payments-server"
 
 export const instant = false
 
@@ -133,6 +141,15 @@ export default async function DashboardPage() {
     bgColor: string
     href?: string
   }
+  // Received documents: only for people who can open those pages (counts are branch-scoped too).
+  const documentCounts = canViewDocuments(dealershipUser) ? await getDocumentsDashboardCounts() : null
+  const downPaymentBalances = canViewDocuments(dealershipUser) ? await getDownPaymentBalanceSummary() : null
+  // What is owed to suppliers for bikes already sold: only for the owner and users granted supplier bike payments.
+  const supplierDue = hasPermission(dealershipUser, "MANAGE_SUPPLIER_PAYMENTS")
+    ? await loadSupplierDueSummary({ ...dealershipUser, organizationId })
+    : null
+  // Supplier target commission still to receive: dealership income, owner only.
+  const commissionPending = isOwner(dealershipUser) ? await getSupplierCommissionPending() : null
   const stats: Stat[] = [
     {
       title: "EV Bikes In Stock",
@@ -171,6 +188,81 @@ export default async function DashboardPage() {
             iconColor: "text-amber-500",
             bgColor: "bg-amber-500/10 border-amber-500/20",
             href: "/dashboard/finance/receivables",
+          },
+        ]
+      : []),
+    ...(downPaymentBalances
+      ? [
+          {
+            title: "Down payment balances",
+            value: String(downPaymentBalances.count),
+            change: downPaymentBalances.count > 0 ? `${formatLKR(downPaymentBalances.total)} extra down payment still to collect` : "No extra down payments due",
+            icon: Coins,
+            iconColor: "text-amber-500",
+            bgColor: "bg-amber-500/10 border-amber-500/20",
+            href: "/dashboard/documents/delivery-orders",
+          },
+        ]
+      : []),
+    ...(supplierDue
+      ? [
+          {
+            title: "Supplier payments due",
+            value: formatLKR(supplierDue.dueNow),
+            change: supplierDue.count > 0 ? `${supplierDue.count} sold ${supplierDue.count === 1 ? "bike" : "bikes"} not yet paid to the supplier` : "No sold bikes waiting for supplier payment",
+            icon: Coins,
+            iconColor: "text-orange-500",
+            bgColor: "bg-orange-500/10 border-orange-500/20",
+            href: "/dashboard/suppliers/bike-payments",
+          },
+        ]
+      : []),
+    ...(commissionPending
+      ? [
+          {
+            title: "Supplier commission pending",
+            value: formatLKR(commissionPending.pending + commissionPending.thisMonth),
+            change:
+              commissionPending.pending + commissionPending.thisMonth <= 0
+                ? "Nothing waiting from suppliers"
+                : commissionPending.pending > 0
+                  ? `${formatLKR(commissionPending.pending)} is for months that have ended`
+                  : "All of it is for this month, which is still open",
+            icon: Coins,
+            iconColor: "text-violet-500",
+            bgColor: "bg-violet-500/10 border-violet-500/20",
+            href: "/dashboard/suppliers/commission",
+          },
+        ]
+      : []),
+    ...(documentCounts
+      ? [
+          {
+            title: "Awaiting DO",
+            value: String(documentCounts.awaitingDo),
+            change: "Finance sales waiting for a Delivery Order",
+            icon: FileSignature,
+            iconColor: "text-amber-500",
+            bgColor: "bg-amber-500/10 border-amber-500/20",
+            href: "/dashboard/documents/delivery-orders",
+          },
+          {
+            title: "Claims to submit",
+            value: String(documentCounts.claimsToSubmit),
+            change: "Delivered, claim not yet sent to finance",
+            icon: FileCheck2,
+            iconColor: "text-violet-500",
+            bgColor: "bg-violet-500/10 border-violet-500/20",
+            href: "/dashboard/documents/delivery-orders?tab=DELIVERED",
+          },
+          {
+            title: "RMV docs to hand over",
+            value: String(documentCounts.rmvToHandOver),
+            change: "Received from RMV, not handed over",
+            icon: FileText,
+            iconColor: "text-blue-500",
+            bgColor: "bg-blue-500/10 border-blue-500/20",
+            href: "/dashboard/documents/rmv?tab=RECEIVED_NOT_HANDED",
           },
         ]
       : []),

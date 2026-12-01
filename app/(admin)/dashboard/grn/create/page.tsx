@@ -29,6 +29,8 @@ export default async function CreateGRNPage() {
       </div>
       <CreateGRNForm
         branches={options.data.branches}
+        suppliers={options.data.suppliers}
+        defaultRmvCharge={options.data.defaultRmvCharge}
         models={options.data.models}
         colors={options.data.colors}
       />

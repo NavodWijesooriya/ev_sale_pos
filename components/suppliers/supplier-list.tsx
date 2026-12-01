@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
@@ -143,7 +144,9 @@ export function SupplierList({ suppliers, canManage }: SupplierListProps) {
               )}
               {suppliers.map((s) => (
                 <TableRow key={s.id}>
-                  <TableCell className="font-medium">{s.name}</TableCell>
+                  <TableCell className="font-medium">
+                    <Link href={`/dashboard/suppliers/${s.id}`} className="hover:underline">{s.name}</Link>
+                  </TableCell>
                   <TableCell>{s.contactPerson ?? "-"}</TableCell>
                   <TableCell>{s.phone ?? "-"}</TableCell>
                   <TableCell>{s.email ?? "-"}</TableCell>

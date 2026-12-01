@@ -9,6 +9,7 @@ import { branchFilter, hasAnyPermission, hasPermission, type Permission } from "
 import { redactKeys } from "@/lib/redact"
 import { generateNextGRNNumber, lockGRNNumberSequence } from "@/lib/grn-number"
 import { prisma } from "@/lib/prisma"
+import { ensureBikePayables, loadDefaultRmvCharge } from "@/lib/supplier-bike-payments-server"
 
 const GRN_BIKE_COLORS = [
   "Pangong Blue",
@@ -25,6 +26,8 @@ export interface GRNBikeInput {
   vehicleModelId: string
   year?: number
   color: string
+  /** What the supplier charges for this bike (required, > 0). Saved as the purchase price and the payable's unit price. */
+  unitCostPrice: number
 }
 
 export interface CreateGRNInput {
@@ -33,6 +36,8 @@ export interface CreateGRNInput {
   transportRefNumber?: string
   orderNumber?: string
   transportCost?: number
+  /** Supplier the bikes came from (required): suppliers are paid per bike against it. */
+  supplierId: string
   bikes: GRNBikeInput[]
 }
 
@@ -54,7 +59,9 @@ export async function getGRNFormOptions() {
   try {
     const { organizationId, user } = await requireOrgUser()
     const own = branchFilter(user).branchId
-    const [branches, models] = await Promise.all([
+    const [suppliers, defaultRmvCharge, branches, models] = await Promise.all([
+      prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+      loadDefaultRmvCharge(prisma, organizationId),
       prisma.branch.findMany({
         where: { organizationId, ...(own ? { id: own } : {}) },
         select: { id: true, name: true },
@@ -62,7 +69,7 @@ export async function getGRNFormOptions() {
       }),
       prisma.vehicleModel.findMany({
         where: { organizationId },
-        select: { id: true, brand: true, modelName: true },
+        select: { id: true, brand: true, modelName: true, defaultPrice: true },
         orderBy: [{ brand: "asc" }, { modelName: "asc" }],
       }),
     ])
@@ -71,9 +78,13 @@ export async function getGRNFormOptions() {
       success: true,
       data: {
         branches,
+        suppliers,
+        defaultRmvCharge,
         models: models.map((model) => ({
           id: model.id,
           label: `${model.brand} ${model.modelName}`,
+          /** The catalogue selling price: pre-fills the bike's unit cost (the dealership sells at the supplier's price). */
+          defaultPrice: model.defaultPrice,
         })),
         colors: GRN_BIKE_COLORS,
       },
@@ -83,7 +94,7 @@ export async function getGRNFormOptions() {
     return {
       success: false,
       error: error instanceof Error ? error.message : "Failed to load GRN form options.",
-      data: { branches: [], models: [], colors: GRN_BIKE_COLORS },
+      data: { branches: [], suppliers: [], defaultRmvCharge: 0, models: [], colors: GRN_BIKE_COLORS },
     }
   }
 }
@@ -118,6 +129,15 @@ export async function createGRN(input: CreateGRNInput) {
       select: { id: true },
     })
     if (!branch) throw new Error("Select a valid showroom branch.")
+
+    const supplierId = input.supplierId?.trim()
+    if (!supplierId) throw new Error("Select the supplier these bikes came from.")
+    const supplier = await prisma.supplier.findFirst({ where: { id: supplierId, organizationId }, select: { id: true } })
+    if (!supplier) throw new Error("Select a valid supplier.")
+    const unitCosts = input.bikes.map((bike) => Math.round((Number(bike.unitCostPrice) + Number.EPSILON) * 100) / 100)
+    if (unitCosts.some((cost) => !Number.isFinite(cost) || cost <= 0 || cost > 1_000_000_000)) {
+      throw new Error("Enter a unit cost price greater than zero for every bike.")
+    }
 
     const modelIds = new Set(input.bikes.map((bike) => bike.vehicleModelId))
     if (modelIds.has("")) throw new Error("Select a model for each bike.")
@@ -183,17 +203,20 @@ export async function createGRN(input: CreateGRNInput) {
     const grn = await prisma.$transaction(async (tx) => {
       await lockGRNNumberSequence(tx, organizationId)
       const grnNumber = await generateNextGRNNumber(tx, organizationId)
+      const rmvCharge = await loadDefaultRmvCharge(tx, organizationId)
       const createdGRN = await tx.gRN.create({
         data: {
           organizationId,
           branchId: branch.id,
+          supplierId,
           grnNumber,
           date,
           receivedDate: date,
           transportRefNumber: input.transportRefNumber?.trim() || null,
           orderNumber: input.orderNumber?.trim() || null,
           transportCost: input.transportCost ?? null,
-          totalAmount: 0,
+          // Total payable to the supplier: units x (cost + default RMV charge).
+          totalAmount: unitCosts.reduce((sum, cost) => sum + cost + rmvCharge, 0),
         },
       })
 
@@ -215,12 +238,15 @@ export async function createGRN(input: CreateGRNInput) {
         year: bike.year ?? null,
         color: bike.color,
         status: VehicleStatus.AVAILABLE,
-        purchasePrice: 0,
+        purchasePrice: unitCosts[index],
       }))
       await tx.vehicle.createMany({ data: vehicleRows })
       await tx.gRNItem.createMany({
-        data: vehicleRows.map((vehicle) => ({ grnId: createdGRN.id, vehicleId: vehicle.id, unitPrice: 0 })),
+        data: vehicleRows.map((vehicle, index) => ({ grnId: createdGRN.id, vehicleId: vehicle.id, unitPrice: unitCosts[index] })),
       })
+
+      // One supplier payable per bike (unit price = the GRN line cost, RMV = the default supplier RMV charge).
+      await ensureBikePayables(tx, organizationId)
 
       await recordAudit(tx, actor, {
         action: "GRN_CREATED",

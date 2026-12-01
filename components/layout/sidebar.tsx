@@ -7,11 +7,11 @@ import { cn } from "@/lib/utils"
 import {
   Coins,
   BarChart3,
-  Boxes,
   Building2,
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  FileText,
   HandCoins,
   HelpCircle,
   LayoutDashboard,
@@ -85,6 +85,7 @@ export const navigationItems: NavItem[] = [
       { title: "Finance Receivables", href: "/dashboard/finance/receivables", anyPermission: ["MANAGE_FINANCE_RECEIVABLES"] },
       // The pages and server actions below are owner-only.
       { title: "Commission Reports", href: "/dashboard/finance/commissions", ownerOnly: true },
+      { title: "Income Report", href: "/dashboard/reports/income", ownerOnly: true },
       { title: "Finance Companies", href: "/dashboard/finance/companies", ownerOnly: true },
       { title: "Insurance Companies", href: "/dashboard/finance/insurance", ownerOnly: true },
     ],
@@ -97,7 +98,16 @@ export const navigationItems: NavItem[] = [
     children: [
       { title: "CRM Customers", href: "/dashboard/customers/crm" },
       { title: "Sale Customers", href: "/dashboard/customers/sales" },
-      { title: "RMV Registry", href: "/dashboard/customers/rmv" },
+    ],
+  },
+  {
+    title: "Received Documents",
+    href: "/dashboard/documents/delivery-orders",
+    icon: FileText,
+    anyPermission: ["MANAGE_DOCUMENTS", "CREATE_SALE", "MANAGE_CUSTOMERS", "MANAGE_FINANCE_RECEIVABLES"],
+    children: [
+      { title: "Delivery Orders", href: "/dashboard/documents/delivery-orders" },
+      { title: "RMV Documents", href: "/dashboard/documents/rmv" },
     ],
   },
   {
@@ -116,22 +126,15 @@ export const navigationItems: NavItem[] = [
     title: "Supplier Management",
     href: "/dashboard/suppliers",
     icon: HandCoins,
-    anyPermission: ["MANAGE_SUPPLIERS", "RECORD_PAYMENTS", "MANAGE_CHEQUES"],
+    anyPermission: ["MANAGE_SUPPLIERS", "MANAGE_SUPPLIER_PAYMENTS"],
     children: [
       { title: "Suppliers", href: "/dashboard/suppliers/list", anyPermission: ["MANAGE_SUPPLIERS"] },
-      {
-        title: "Supplier Payments",
-        href: "/dashboard/suppliers/payments",
-        anyPermission: ["MANAGE_SUPPLIERS", "RECORD_PAYMENTS"],
-      },
-      { title: "Cheque Management", href: "/dashboard/suppliers/cheques", anyPermission: ["MANAGE_CHEQUES"] },
+      // Per bike: pay the supplier after the bike is sold.
+      { title: "Supplier Payments", href: "/dashboard/suppliers/bike-payments", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
+      { title: "Cheque Management", href: "/dashboard/suppliers/cheques", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
+      { title: "Supplier Reports", href: "/dashboard/suppliers/reports", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
       // Dealership income: owner only (the page and server actions enforce it too).
       { title: "Supplier Commission", href: "/dashboard/suppliers/commission", ownerOnly: true },
-      {
-        title: "Ledger & Reports",
-        href: "/dashboard/suppliers/reports",
-        anyPermission: ["MANAGE_SUPPLIERS", "RECORD_PAYMENTS"],
-      },
     ],
   },
   {
@@ -172,6 +175,9 @@ export function SidebarContent({
   const pathname = usePathname()
   const [customersExpanded, setCustomersExpanded] = React.useState(
     Boolean(pathname?.startsWith("/dashboard/customers/")),
+  )
+  const [documentsExpanded, setDocumentsExpanded] = React.useState(
+    Boolean(pathname?.startsWith("/dashboard/documents/")),
   )
   const [grnExpanded, setGrnExpanded] = React.useState(
     Boolean(pathname?.startsWith("/dashboard/grn/")),
@@ -238,6 +244,7 @@ export function SidebarContent({
   const isExpanded = (title: string) => {
     if (title === "Customers") return customersExpanded
     if (title === "GRN Management") return grnExpanded
+    if (title === "Received Documents") return documentsExpanded
     if (title === "Sales Management") return salesExpanded
     if (title === "Finance Management") return financeExpanded
     if (title === "Service Management") return serviceManagementExpanded
@@ -347,12 +354,15 @@ export function SidebarContent({
                         if (isCollapsed) {
                           if (item.title === "Customers") setCustomersExpanded(true)
                           if (item.title === "GRN Management") setGrnExpanded(true)
+                          if (item.title === "Received Documents") setDocumentsExpanded(true)
                           if (item.title === "Sales Management") setSalesExpanded(true)
                           if (item.title === "Finance Management") setFinanceExpanded(true)
                           if (item.title === "Service Management") setServiceManagementExpanded(true)
                           if (item.title === "Supplier Management") setSupplierExpanded(true)
                           if (item.title === "Settings") setSettingsToggled(true)
                           onToggleCollapse?.()
+                        } else if (item.title === "Received Documents") {
+                          setDocumentsExpanded((expanded) => !expanded)
                         } else if (item.title === "GRN Management") {
                           setGrnExpanded((expanded) => !expanded)
                         } else if (item.title === "Sales Management") {

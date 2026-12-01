@@ -23,6 +23,8 @@ import { earnStaffCommission } from "@/lib/staff-compensation"
 import { normalizeTin } from "@/lib/validations/tin"
 import { findNicConflict, isNicUniqueViolation, nicConflictMessage, NIC_RACE_MESSAGE, normalizeNic } from "@/lib/nic"
 import { branchFilter, hasPermission } from "@/lib/permissions"
+import { buildRmvInfo } from "@/lib/rmv-info"
+import { activeSale } from "@/lib/sale-status"
 import { redactForUser } from "@/lib/redact"
 import {
   createNewSaleSchema,
@@ -262,6 +264,17 @@ export async function createNewSale(
       const finalCommissionAmt = financeCommissionApplies
         ? (data.commissionAmount ?? data.financeCommission ?? autoFinanceCommission)
         : 0
+      // Was the finance commission typed in by hand? Decided here from the basis and rate (never trusted from the client):
+      // an amount that differs from what the basis gives is a manual override. It is then never recalculated automatically
+      // (e.g. when a Delivery Order changes the finance amount), see lib/do-commission.ts.
+      const commissionAmountGiven = data.commissionAmount != null || data.financeCommission != null
+      const commissionFromBasis =
+        commBasis === "VEHICLE_PRICE"
+          ? Math.round(((subtotal + warrantyCharge) * commRate) / 100)
+          : commBasis === "FIXED"
+            ? Math.round(commRate)
+            : Math.round((financeAmt * commRate) / 100)
+      const financeCommissionManual = financeCommissionApplies && commissionAmountGiven && Math.abs(finalCommissionAmt - commissionFromBasis) > 0.5
       // Insurance commission is computed here, never taken from the client:
       // Rs. 2,000 for Full Insurance on a cash sale, otherwise 0.
       const insuranceType = data.insuranceType
@@ -307,6 +320,7 @@ export async function createNewSale(
           insuranceOfficeName: effectiveInsuranceCompanyId && insuranceOffice ? insuranceOffice.name : null,
           advanceDeducted: advanceAmount,
           financeCommission: isFinance ? finalCommissionAmt : null,
+          financeCommissionManual,
           insuranceCommission: insuranceCommissionAmt,
           commissionRecipientId,
           items: {
@@ -950,7 +964,7 @@ export async function logCustomerNotification({ saleId }: { saleId: string }) {
 
     revalidatePath(`/dashboard/customers/${sale.customerId}`)
     revalidatePath("/dashboard/customers")
-    revalidatePath("/dashboard/customers/rmv")
+    revalidatePath("/dashboard/documents/rmv")
     revalidatePath(`/dashboard/sales/${saleId}`)
 
     return {
@@ -976,9 +990,12 @@ export async function getRMVRegistry() {
     const { organizationId, user } = await requireAuthOrg()
 
     const sales = await prisma.sale.findMany({
-      where: { organizationId, ...branchFilter(user) },
+      // A cancelled sale has no registration to track.
+      where: { organizationId, ...branchFilter(user), ...activeSale },
       orderBy: { saleDate: "desc" },
       include: {
+        financeCompany: { select: { name: true } },
+        financeDetail: { select: { financeCompany: true } },
         customer: {
           select: {
             id: true,
@@ -1013,9 +1030,11 @@ export async function getRMVRegistry() {
     // ownership transfer, that person is listed and the original buyer is kept as a note.
     const data = sales.map((sale) => {
       const owner = sale.dmtRegistration?.ownerCustomer
+      // Received-document tracking (CR / number plate hand-over), prepared on the server.
+      const rmv = buildRmvInfo(sale)
       return owner && owner.id !== sale.customer.id
-        ? { ...sale, customer: owner, transferredFrom: sale.customer.name }
-        : { ...sale, transferredFrom: null as string | null }
+        ? { ...sale, customer: owner, transferredFrom: sale.customer.name, rmv }
+        : { ...sale, transferredFrom: null as string | null, rmv }
     })
 
     return {

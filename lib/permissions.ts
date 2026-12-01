@@ -64,10 +64,20 @@ export const PERMISSION_DEFINITIONS = {
     label: "Cancel sales",
     description: "Cancel a sale (entered by mistake, or the customer returned the bike). The owner can always do this.",
   },
+  MANAGE_DOCUMENTS: {
+    group: "Sales & Billing",
+    label: "Received documents",
+    description: "Record Delivery Orders, mark bikes delivered, submit finance claims and record RMV documents received and handed over. Without it these pages are read-only.",
+  },
+  OVERRIDE_DO_DELIVERY: {
+    group: "Sales & Billing",
+    label: "Override DO delivery rule",
+    description: "Mark a finance sale delivered before its Delivery Order is recorded (a reason is required). The owner can always do this.",
+  },
   VIEW_COST_PRICE: {
     group: "Sales & Billing",
-    label: "View cost price & profit",
-    description: "See bike purchase cost, margins and profit figures on sales and reports.",
+    label: "View cost price",
+    description: "See the bike purchase cost on sales and reports. (Bikes carry no margin: the dealership's income is commission, which is owner only.)",
   },
   // Payments & Cheques
   MANAGE_SUPPLIERS: {
@@ -79,6 +89,11 @@ export const PERMISSION_DEFINITIONS = {
     group: "Payments & Cheques",
     label: "Record supplier payments",
     description: "Record supplier payments and apply supplier advances.",
+  },
+  MANAGE_SUPPLIER_PAYMENTS: {
+    group: "Payments & Cheques",
+    label: "Supplier bike payments",
+    description: "See what is owed to suppliers per bike, edit a bike's price and record, edit or void payments to suppliers. The owner can always do this.",
   },
   MANAGE_CHEQUES: {
     group: "Payments & Cheques",
@@ -153,6 +168,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, Permission[]> = {
     "VIEW_INVENTORY_COST",
     "CREATE_SALE",
     "APPROVE_DISCOUNTS",
+    "MANAGE_DOCUMENTS",
     "VIEW_COST_PRICE",
     "MANAGE_SUPPLIERS",
     "RECORD_PAYMENTS",

@@ -6,6 +6,15 @@ type Client = Prisma.TransactionClient | typeof prisma
 export type AuditAction =
   | "SALE_CREATED"
   | "SALE_CANCELLED"
+  | "DELIVERY_ORDER_RECORDED"
+  | "DO_COMMISSION_RECALCULATED"
+  | "DOWN_PAYMENT_RECEIVED"
+  | "DO_RECEIPT_OVERRIDDEN"
+  | "DELIVERY_ORDER_SCAN_CHANGED"
+  | "SALE_DELIVERED"
+  | "DELIVERY_OVERRIDDEN"
+  | "DELIVERY_CLAIM_CHANGED"
+  | "RMV_DOCUMENT_CHANGED"
   | "DEALERSHIP_DOMAIN_CHANGED"
   | "SUPPLIER_COMMISSION_SLABS_CHANGED"
   | "SUPPLIER_TARGET_CHANGED"
@@ -14,6 +23,8 @@ export type AuditAction =
   | "SUPPLIER_COMMISSION_MONTH_REOPENED"
   | "SUPPLIER_COMMISSION_RECEIVED"
   | "SUPPLIER_COMMISSION_RECEIVED_UNDONE"
+  | "SUPPLIER_COMMISSION_RECEIPT_EDITED"
+  | "SUPPLIER_COMMISSION_RECEIPT_VOIDED"
   | "SALE_CHARGE_SETTINGS_CHANGED"
   | "VEHICLE_OWNERSHIP_TRANSFERRED"
   | "STAFF_PAY_CHANGED"
@@ -27,6 +38,14 @@ export type AuditAction =
   | "GRN_PAYABLE_UPDATED"
   | "SUPPLIER_PAYMENT_RECORDED"
   | "SUPPLIER_ADVANCE_APPLIED"
+  | "SUPPLIER_BIKE_PRICE_CHANGED"
+  | "SUPPLIER_BIKE_PAYMENT_RECORDED"
+  | "SUPPLIER_BIKE_PAYMENT_EDITED"
+  | "SUPPLIER_BIKE_PAYMENT_VOIDED"
+  | "SUPPLIER_BIKE_CHEQUE_ISSUED"
+  | "SUPPLIER_BIKE_CHEQUE_STATUS_CHANGED"
+  | "SUPPLIER_RMV_DEFAULT_CHANGED"
+  | "GRN_SUPPLIER_ASSIGNED"
   | "CHEQUE_PRESENTED"
   | "CHEQUE_CLEARED"
   | "CHEQUE_BOUNCED"
@@ -65,18 +84,37 @@ export type AuditAction =
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   SALE_CREATED: "Sale created",
   SALE_CANCELLED: "Sale cancelled",
+  DELIVERY_ORDER_RECORDED: "Delivery Order recorded / updated",
+  DO_COMMISSION_RECALCULATED: "Commission recalculated (DO amount changed)",
+  DOWN_PAYMENT_RECEIVED: "Additional down payment received",
+  DO_RECEIPT_OVERRIDDEN: "Finance receipt allowed without a DO (override)",
+  DELIVERY_ORDER_SCAN_CHANGED: "Delivery Order scan uploaded / replaced / removed",
+  SALE_DELIVERED: "Bike marked delivered",
+  DELIVERY_OVERRIDDEN: "Delivery before DO (override)",
+  DELIVERY_CLAIM_CHANGED: "Finance claim submitted / withdrawn",
+  RMV_DOCUMENT_CHANGED: "RMV document received / handed over",
   DEALERSHIP_DOMAIN_CHANGED: "Dealership custom domain changed (platform)",
   SUPPLIER_COMMISSION_SLABS_CHANGED: "Supplier commission slabs changed",
   SUPPLIER_TARGET_CHANGED: "Supplier monthly target changed",
   SUPPLIER_TARGETS_COPIED: "Supplier targets copied from last month",
   SUPPLIER_COMMISSION_MONTH_CLOSED: "Supplier commission month closed",
   SUPPLIER_COMMISSION_MONTH_REOPENED: "Supplier commission month reopened",
-  SUPPLIER_COMMISSION_RECEIVED: "Supplier commission marked received",
+  SUPPLIER_COMMISSION_RECEIVED: "Supplier commission receipt recorded",
+  SUPPLIER_COMMISSION_RECEIPT_EDITED: "Supplier commission receipt edited",
+  SUPPLIER_COMMISSION_RECEIPT_VOIDED: "Supplier commission receipt voided",
   SUPPLIER_COMMISSION_RECEIVED_UNDONE: "Supplier commission received undone",
   GRN_CREATED: "GRN created",
   GRN_PAYABLE_UPDATED: "GRN payable updated",
   SUPPLIER_PAYMENT_RECORDED: "Supplier payment recorded",
   SUPPLIER_ADVANCE_APPLIED: "Supplier advance applied",
+  SUPPLIER_BIKE_PRICE_CHANGED: "Supplier bike price / RMV changed",
+  SUPPLIER_BIKE_PAYMENT_RECORDED: "Supplier bike payment recorded",
+  SUPPLIER_BIKE_PAYMENT_EDITED: "Supplier bike payment edited",
+  SUPPLIER_BIKE_PAYMENT_VOIDED: "Supplier bike payment voided",
+  SUPPLIER_BIKE_CHEQUE_ISSUED: "Supplier cheque issued",
+  SUPPLIER_BIKE_CHEQUE_STATUS_CHANGED: "Supplier cheque status changed",
+  SUPPLIER_RMV_DEFAULT_CHANGED: "Default supplier RMV charge changed",
+  GRN_SUPPLIER_ASSIGNED: "GRN supplier assigned",
   CHEQUE_PRESENTED: "Cheque presented",
   CHEQUE_CLEARED: "Cheque cleared",
   CHEQUE_BOUNCED: "Cheque bounced",
