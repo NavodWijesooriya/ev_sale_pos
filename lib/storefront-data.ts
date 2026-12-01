@@ -5,11 +5,13 @@ import { prisma } from "@/lib/prisma"
 import {
   estimateMonthlyInstalment,
   parseHeroSlides,
+  parseSectionImages,
   parseSocialLinks,
   parseSpotlight,
   parseWhyUs,
   safeAccent,
   type HeroSlide,
+  type SectionImages,
   type SocialLinks,
   type Spotlight,
   type WhyUsPoint,
@@ -57,6 +59,7 @@ export interface StorefrontData {
   tagline: string | null
   heroSlides: HeroSlide[]
   spotlight: Spotlight
+  sectionImages: SectionImages
   whyUs: WhyUsPoint[]
   social: SocialLinks
   emiRatePercent: number
@@ -128,6 +131,7 @@ export const getStorefront = cache(async (rawSlug: string): Promise<StorefrontDa
     tagline: settings?.tagline ?? null,
     heroSlides: parseHeroSlides(settings?.heroSlides),
     spotlight: parseSpotlight(settings?.spotlight),
+    sectionImages: parseSectionImages(settings?.sectionImages),
     whyUs: parseWhyUs(settings?.whyUs),
     social: parseSocialLinks(settings?.socialLinks),
     emiRatePercent,

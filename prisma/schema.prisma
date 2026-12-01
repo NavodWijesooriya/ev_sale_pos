@@ -105,6 +105,8 @@ model StorefrontSettings {
   spotlight      Json?
   whyUs          Json         @default("[]")
   socialLinks    Json         @default("{}")
+  /// Banner images of the "why us" and "showrooms" sections ({ whyUs: {url, alt}, showroom: {url, alt} }).
+  sectionImages  Json?
   /// Yearly interest rate (%) and term used for the "From Rs. X/month" estimate.
   emiRatePercent Float        @default(12)
   emiTermMonths  Int          @default(48)

@@ -194,6 +194,7 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
                   <ImageUploader type="website" recordId={`hero-${slide.id}`} value={slide.imageUrl} onChange={(url) => setSlide(i, { imageUrl: url })} label="Desktop image" helperText="" />
                   <ImageUploader type="website" recordId={`hero-m-${slide.id}`} value={slide.mobileImageUrl} onChange={(url) => setSlide(i, { mobileImageUrl: url })} label="Mobile image (optional)" helperText="If empty, the desktop image is used on phones." />
                 </div>
+                <Field label="Image description (alt text)" hint="Describe the scene for people using screen readers, e.g. a rider on a coastal road at sunset."><Input value={slide.alt} maxLength={160} onChange={(e) => setSlide(i, { alt: e.target.value })} /></Field>
                 <div className="grid gap-4 md:grid-cols-2">
                   <Field label="Headline"><Input value={slide.headline} maxLength={90} onChange={(e) => setSlide(i, { headline: e.target.value })} /></Field>
                   <Field label="Sub-line"><Input value={slide.subline} maxLength={200} onChange={(e) => setSlide(i, { subline: e.target.value })} /></Field>
@@ -210,7 +211,7 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
             variant="outline"
             className="gap-2"
             disabled={content.heroSlides.length >= MAX_HERO_SLIDES}
-            onClick={() => patch({ heroSlides: [...content.heroSlides, { id: newId(), imageUrl: "", mobileImageUrl: "", headline: "", subline: "", cta1Label: "Book a test ride", cta1Href: "", cta2Label: "", cta2Href: "" }] })}
+            onClick={() => patch({ heroSlides: [...content.heroSlides, { id: newId(), imageUrl: "", mobileImageUrl: "", alt: "", headline: "", subline: "", cta1Label: "Book a test ride", cta1Href: "", cta2Label: "", cta2Href: "" }] })}
           >
             <Plus className="size-4" /> Add slide
           </Button>
@@ -228,6 +229,7 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
             </CardHeader>
             <CardContent className="space-y-4">
               <ImageUploader type="website" recordId="spotlight" value={content.spotlight.imageUrl} onChange={(url) => patch({ spotlight: { ...content.spotlight, imageUrl: url } })} label="Spotlight image" helperText="" />
+              <Field label="Image description (alt text)"><Input value={content.spotlight.imageAlt} maxLength={160} onChange={(e) => patch({ spotlight: { ...content.spotlight, imageAlt: e.target.value } })} /></Field>
               <Field label="Looping video link (optional)" hint="A direct https link to a short .mp4 or .webm. It plays muted; the image is its poster.">
                 <Input value={content.spotlight.videoUrl} placeholder="https://.../clip.mp4" onChange={(e) => patch({ spotlight: { ...content.spotlight, videoUrl: e.target.value } })} />
               </Field>
@@ -237,6 +239,21 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
                 <Field label="Text"><Textarea rows={3} value={content.spotlight.text} maxLength={400} onChange={(e) => patch({ spotlight: { ...content.spotlight, text: e.target.value } })} /></Field>
                 <Field label="Button link"><Input value={content.spotlight.ctaHref} placeholder="#models" onChange={(e) => patch({ spotlight: { ...content.spotlight, ctaHref: e.target.value } })} /></Field>
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Section photos</CardTitle>
+              <CardDescription>A wide photo shown under the heading of the &quot;Why buy from us&quot; and &quot;Our showrooms&quot; sections. Leave empty to hide.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-6 md:grid-cols-2">
+              {([["whyUs", "Why buy from us photo"], ["showroom", "Showrooms photo"]] as const).map(([key, label]) => (
+                <div key={key} className="space-y-3">
+                  <ImageUploader type="website" recordId={`section-${key}`} value={content.sectionImages[key].url} onChange={(url) => patch({ sectionImages: { ...content.sectionImages, [key]: { ...content.sectionImages[key], url } } })} label={label} helperText="" />
+                  <Field label="Image description (alt text)"><Input value={content.sectionImages[key].alt} maxLength={160} onChange={(e) => patch({ sectionImages: { ...content.sectionImages, [key]: { ...content.sectionImages[key], alt: e.target.value } } })} /></Field>
+                </div>
+              ))}
             </CardContent>
           </Card>
 

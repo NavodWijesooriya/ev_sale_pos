@@ -15,20 +15,21 @@ function subscribeReducedMotion(onChange: () => void) {
 const AUTO_MS = 6500
 const SWIPE_PX = 50
 
+/** Desktop and mobile versions of a slide photo, chosen by the browser with <picture> (only the matching file downloads). */
 function SlideImage({ slide, priority }: { slide: HeroSlide; priority: boolean }) {
   const desktopUrl = slide.imageUrl || slide.mobileImageUrl
   const mobileUrl = slide.mobileImageUrl || slide.imageUrl
   if (!desktopUrl) return null
-  const common = { alt: "", fill: true, sizes: "100vw", quality: 80, priority } as const
+  const common = { alt: slide.alt, fill: true, sizes: "100vw", quality: 80, priority } as const
   const desktop = getImageProps({ ...common, src: desktopUrl })
   const mobile = getImageProps({ ...common, src: mobileUrl })
-  const { srcSet: _unusedSrcSet, ...rest } = mobile.props
-  void _unusedSrcSet
+  const { srcSet: mobileSrcSet, ...imgProps } = mobile.props
   return (
     <picture>
       <source media="(min-width: 768px)" srcSet={desktop.props.srcSet} />
-      <source media="(max-width: 767px)" srcSet={mobile.props.srcSet} />
-            <img {...rest} alt="" className="absolute inset-0 size-full object-cover" />
+      <source media="(max-width: 767px)" srcSet={mobileSrcSet} />
+      {/* The browser picks the source above; this <img> carries next/image's lazy / priority attributes and the alt text. */}
+      <img {...imgProps} alt={slide.alt} className="absolute inset-0 size-full object-cover" />
     </picture>
   )
 }
@@ -41,9 +42,7 @@ function resolve(base: string, href: string) {
 /** Where a slide button leads: the test ride form, or a link the owner typed. */
 function SlideCta({ base, label, href, primary }: { base: string; label: string; href: string; primary: boolean }) {
   if (!label) return null
-  const cls = primary
-    ? "bg-white text-neutral-950 hover:bg-neutral-200"
-    : "border border-white/70 text-white hover:bg-white/15"
+  const cls = primary ? "bg-white text-neutral-950 hover:bg-neutral-200" : "border border-white/70 text-white hover:bg-white/15"
   const shared = `inline-flex items-center justify-center rounded-full px-7 py-3.5 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${cls}`
   if (href === "" || href === "#test-ride") {
     return <LeadButton kind="test-ride" className={shared}>{label}</LeadButton>
@@ -51,7 +50,11 @@ function SlideCta({ base, label, href, primary }: { base: string; label: string;
   return <a href={resolve(base, href)} className={shared}>{label}</a>
 }
 
-/** Full-width hero. Auto-advances, pauses on hover / focus / when asked to, swipes on touch screens. */
+/**
+ * Hero. On phones the photo sits on top (square, so the whole scooter shows) with the text underneath; from tablet up the
+ * photo fills the screen with the text on the left over a soft dark gradient. All slides share one grid cell, so the hero
+ * never changes height while it rotates. Auto-advances, pauses on hover / focus / when asked to, swipes on touch screens.
+ */
 export function HeroCarousel({
   slides,
   base,
@@ -66,7 +69,7 @@ export function HeroCarousel({
   const items: HeroSlide[] =
     slides.length > 0
       ? slides
-      : [{ id: "default", imageUrl: "", mobileImageUrl: "", headline: fallbackHeadline, subline: fallbackSubline, cta1Label: "Book a test ride", cta1Href: "", cta2Label: "Explore models", cta2Href: "#models" }]
+      : [{ id: "default", imageUrl: "", mobileImageUrl: "", alt: "", headline: fallbackHeadline, subline: fallbackSubline, cta1Label: "Book a test ride", cta1Href: "", cta2Label: "Explore models", cta2Href: "#models" }]
 
   const [index, setIndex] = React.useState(0)
   const [hovering, setHovering] = React.useState(false)
@@ -89,7 +92,7 @@ export function HeroCarousel({
     <section
       aria-roledescription="carousel"
       aria-label="Featured"
-      className="relative isolate h-[88svh] min-h-[32rem] w-full overflow-hidden bg-neutral-950 text-white md:h-[92svh]"
+      className="relative isolate grid w-full overflow-hidden bg-neutral-950 text-white"
       onMouseEnter={() => setHovering(true)}
       onMouseLeave={() => setHovering(false)}
       onFocus={() => setHovering(true)}
@@ -113,26 +116,35 @@ export function HeroCarousel({
             aria-roledescription="slide"
             aria-label={`${i + 1} of ${count}`}
             aria-hidden={!isActive}
-            className={`absolute inset-0 transition-opacity duration-1000 ease-in-out motion-reduce:transition-none ${isActive ? "z-10 opacity-100" : "pointer-events-none opacity-0"}`}
+            className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-1000 ease-in-out motion-reduce:transition-none md:relative md:block md:h-[92svh] md:min-h-[34rem] ${isActive ? "z-10 opacity-100" : "pointer-events-none opacity-0"}`}
           >
-            {slide.imageUrl || slide.mobileImageUrl ? (
-              <SlideImage slide={slide} priority={i === 0} />
-            ) : (
-              <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_80%_10%,color-mix(in_oklab,var(--sf-accent)_55%,#0a0a0a)_0%,#0a0a0a_62%)]" aria-hidden>
-                <div className="absolute inset-0 opacity-[0.07] [background-image:linear-gradient(white_1px,transparent_1px),linear-gradient(90deg,white_1px,transparent_1px)] [background-size:56px_56px]" />
-              </div>
-            )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/30 md:bg-gradient-to-r md:from-black/70 md:via-black/20 md:to-transparent" aria-hidden />
+            {/* Photo */}
+            <div className="relative aspect-square w-full shrink-0 overflow-hidden md:absolute md:inset-0 md:aspect-auto">
+              {slide.imageUrl || slide.mobileImageUrl ? (
+                <SlideImage slide={slide} priority={i === 0} />
+              ) : (
+                <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_80%_10%,color-mix(in_oklab,var(--sf-accent)_55%,#0a0a0a)_0%,#0a0a0a_62%)]" aria-hidden>
+                  <div className="absolute inset-0 opacity-[0.07] [background-image:linear-gradient(white_1px,transparent_1px),linear-gradient(90deg,white_1px,transparent_1px)] [background-size:56px_56px]" />
+                </div>
+              )}
+              {/* Dark strip under the header, and (tablet up) the soft left gradient behind the text. */}
+              <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/55 to-transparent" aria-hidden />
+              <div className="absolute inset-0 hidden bg-gradient-to-r from-black/70 via-black/30 to-transparent md:block" aria-hidden />
+              <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-neutral-950 to-transparent md:hidden" aria-hidden />
+            </div>
 
-            <div className="relative mx-auto flex h-full max-w-7xl flex-col justify-end px-5 pb-28 sm:px-8 md:justify-center md:pb-0">
-              <div className="max-w-2xl">
-                {slide.headline && (
-                  <h1 className="text-balance text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl lg:text-7xl">{slide.headline}</h1>
-                )}
-                {slide.subline && <p className="mt-5 max-w-xl text-pretty text-base text-white/90 sm:text-lg">{slide.subline}</p>}
-                <div className="mt-8 flex flex-wrap gap-3">
-                  <SlideCta base={base} label={slide.cta1Label} href={slide.cta1Href} primary />
-                  <SlideCta base={base} label={slide.cta2Label} href={slide.cta2Href} primary={false} />
+            {/* Text */}
+            <div className="relative flex-1 bg-neutral-950 px-5 pb-20 pt-2 sm:px-8 md:absolute md:inset-0 md:flex md:items-center md:bg-transparent md:p-0">
+              <div className="mx-auto w-full max-w-7xl md:px-8">
+                <div className="max-w-xl lg:max-w-2xl">
+                  {slide.headline && (
+                    <h1 className="text-balance text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl xl:text-7xl">{slide.headline}</h1>
+                  )}
+                  {slide.subline && <p className="mt-4 max-w-md text-pretty text-base text-white/90 sm:text-lg md:mt-5">{slide.subline}</p>}
+                  <div className="mt-7 flex flex-wrap gap-3 md:mt-8">
+                    <SlideCta base={base} label={slide.cta1Label} href={slide.cta1Href} primary />
+                    <SlideCta base={base} label={slide.cta2Label} href={slide.cta2Href} primary={false} />
+                  </div>
                 </div>
               </div>
             </div>
@@ -141,8 +153,8 @@ export function HeroCarousel({
       })}
 
       {count > 1 && (
-        <div className="absolute inset-x-0 bottom-6 z-20 mx-auto flex max-w-7xl items-center justify-between px-5 sm:px-8">
-          <div className="flex items-center gap-2">
+        <div className="pointer-events-none absolute inset-x-0 bottom-5 z-20 mx-auto flex max-w-7xl items-center justify-between px-5 sm:px-8 md:bottom-6">
+          <div className="pointer-events-auto flex items-center gap-2">
             {items.map((slide, i) => (
               <button
                 key={slide.id}
@@ -156,7 +168,7 @@ export function HeroCarousel({
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-1">
+          <div className="pointer-events-auto flex items-center gap-1">
             <button type="button" aria-label={userPaused ? "Play slideshow" : "Pause slideshow"} onClick={() => setUserPaused((v) => !v)} className="rounded-full p-2.5 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white">
               {userPaused ? <Play className="size-5" aria-hidden /> : <Pause className="size-5" aria-hidden />}
             </button>

@@ -166,7 +166,7 @@ export function FeatureSpotlight({ spotlight, base }: { spotlight: Spotlight; ba
           <video className="absolute inset-0 size-full object-cover motion-reduce:hidden" src={spotlight.videoUrl} poster={spotlight.imageUrl || undefined} autoPlay muted loop playsInline preload="none" aria-hidden />
         ) : null}
         {spotlight.imageUrl ? (
-          <Image src={spotlight.imageUrl} alt="" fill sizes="100vw" className={`object-cover ${spotlight.videoUrl ? "hidden motion-reduce:block" : ""}`} />
+          <Image src={spotlight.imageUrl} alt={spotlight.imageAlt} fill sizes="100vw" className={`object-cover ${spotlight.videoUrl ? "hidden motion-reduce:block" : ""}`} />
         ) : (
           !spotlight.videoUrl && <div className="absolute inset-0 bg-[radial-gradient(100%_100%_at_20%_100%,color-mix(in_oklab,var(--sf-accent)_50%,#0a0a0a)_0%,#0a0a0a_70%)]" aria-hidden />
         )}
@@ -189,12 +189,23 @@ export function FeatureSpotlight({ spotlight, base }: { spotlight: Spotlight; ba
 
 const WHY_ICONS: Record<WhyUsIcon, LucideIcon> = { finance: Landmark, rmv: FileCheck2, service: Wrench, gift: Gift, shield: ShieldCheck, bolt: Zap }
 
-export function WhyUs({ points, name }: { points: WhyUsPoint[]; name: string }) {
+/** A wide mood photo under a section heading. Lazy-loaded; the owner gives it an alt text in Settings. */
+function SectionBanner({ image }: { image: { url: string; alt: string } }) {
+  if (!image.url) return null
+  return (
+    <Reveal className="relative mt-12 aspect-[16/10] overflow-hidden rounded-3xl bg-neutral-100 sm:aspect-[21/9]">
+      <Image src={image.url} alt={image.alt} fill sizes="(min-width: 1280px) 1216px, calc(100vw - 2.5rem)" quality={80} className="object-cover" />
+    </Reveal>
+  )
+}
+
+export function WhyUs({ points, name, image }: { points: WhyUsPoint[]; name: string; image: { url: string; alt: string } }) {
   if (points.length === 0) return null
   return (
     <section id="why-us" className="scroll-mt-20 bg-white py-20 sm:py-28">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <Reveal><SectionHeading eyebrow={`Why ${name}`} title="Everything handled, from first ride to first service" /></Reveal>
+        <SectionBanner image={image} />
         <ul className="mt-14 grid gap-x-10 gap-y-12 sm:grid-cols-2 lg:grid-cols-4">
           {points.map((point, i) => {
             const Icon = WHY_ICONS[point.icon]
@@ -214,11 +225,12 @@ export function WhyUs({ points, name }: { points: WhyUsPoint[]; name: string }) 
   )
 }
 
-export function Showrooms({ showrooms, fallbackPhone }: { showrooms: PublicShowroom[]; fallbackPhone: string | null }) {
+export function Showrooms({ showrooms, fallbackPhone, image }: { showrooms: PublicShowroom[]; fallbackPhone: string | null; image: { url: string; alt: string } }) {
   return (
     <section id="showrooms" className="scroll-mt-20 bg-neutral-50 py-20 sm:py-28">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <Reveal><SectionHeading eyebrow="Visit us" title="Our showrooms" text="Walk in, take a seat, and talk to people who ride what they sell." /></Reveal>
+        <SectionBanner image={image} />
         {showrooms.length === 0 ? (
           <p className="mt-10 text-neutral-600">{fallbackPhone ? <>Call us on <a className="font-semibold text-neutral-950 underline" href={`tel:${fallbackPhone}`}>{fallbackPhone}</a> to arrange a visit.</> : "Showroom details are coming soon."}</p>
         ) : (
