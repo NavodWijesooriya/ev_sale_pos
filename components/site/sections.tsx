@@ -165,7 +165,7 @@ export function FeatureSpotlight({ spotlight, base }: { spotlight: Spotlight; ba
   const mediaClass = "absolute inset-0 size-full object-cover object-[75%_85%]"
   return (
     <section aria-labelledby="spotlight-title" className="bg-neutral-950 text-white">
-      <div className="lg:relative lg:aspect-[2576/1438]">
+      <div className="w-full lg:relative lg:aspect-[2576/1438]">
         <div className="relative aspect-[4/3] w-full overflow-hidden sm:aspect-[16/9] lg:absolute lg:inset-0 lg:aspect-auto">
           {spotlight.videoUrl ? (
             <video className={`${mediaClass} motion-reduce:hidden`} src={spotlight.videoUrl} poster={spotlight.imageUrl || undefined} autoPlay muted loop playsInline preload="none" aria-hidden />

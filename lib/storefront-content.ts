@@ -34,8 +34,8 @@ export const heroSlideSchema = z.object({
   /** Describes the scene for screen readers (not shown). */
   alt: text(160).default(""),
   /** Where the subject sits in the photo (percent from the left / top), used when a screen shape forces a crop. */
-  focalX: z.number().min(0).max(100).default(50),
-  focalY: z.number().min(0).max(100).default(50),
+  focalX: z.number().min(0).max(100).default(70),
+  focalY: z.number().min(0).max(100).default(60),
   headline: text(90),
   subline: text(200),
   cta1Label: text(30),
