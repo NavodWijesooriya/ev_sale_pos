@@ -59,6 +59,11 @@ export const PERMISSION_DEFINITIONS = {
     label: "Approve discounts",
     description: "Give a discount on a sale.",
   },
+  SELL_BELOW_COST: {
+    group: "Sales & Billing",
+    label: "Sell below cost",
+    description: "Sell a spare part or accessory for less than it cost. The owner can always do this.",
+  },
   DELETE_SALES: {
     group: "Sales & Billing",
     label: "Delete sales",

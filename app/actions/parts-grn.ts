@@ -59,10 +59,21 @@ export async function loadOrgPartsDefaults(client: Prisma.TransactionClient | ty
 // Form data
 // ---------------------------------------------------------------------------------------------
 
+export interface GrnFormSupplier {
+  id: string
+  name: string
+  kind: SupplierKindKey
+  rule: PartsMarginRuleKey
+  creditDays: number
+  /** owner only */
+  percent: number | null
+}
+
 export interface GrnFormData {
   branches: Array<{ id: string; name: string }>
   defaultBranchId: string | null
-  suppliers: Array<{ id: string; name: string; rule: PartsMarginRuleKey; creditDays: number; /** owner only */ percent: number | null }>
+  /** Every supplier: ones that sell parts first, bike-only suppliers can be switched to "Bikes + parts" from the form. */
+  suppliers: GrnFormSupplier[]
   vendors: Array<{ id: string; name: string }>
   items: Array<{ id: string; sku: string; name: string; unit: string; price: number; listPrice: number | null }>
   isOwner: boolean
@@ -76,7 +87,7 @@ export async function getGrnFormData(kind: PartKind): Promise<GrnFormData> {
   const [defaults, branches, suppliers, vendors, items] = await Promise.all([
     loadOrgPartsDefaults(prisma, organizationId),
     prisma.branch.findMany({ where: { organizationId, ...(restricted ? { id: user.branchId as string } : {}) }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.supplier.findMany({ where: { organizationId, kind: { in: ["PARTS", "BOTH"] } }, orderBy: { name: "asc" } }),
+    prisma.supplier.findMany({ where: { organizationId }, orderBy: { name: "asc" } }),
     prisma.vendor.findMany({ where: { organizationId, isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     prisma.sparePart.findMany({ where: { organizationId, type: PART_KINDS[kind].type, isActive: true }, select: { id: true, sku: true, name: true, unit: true, price: true, listPrice: true }, orderBy: { name: "asc" } }),
   ])
@@ -85,11 +96,41 @@ export async function getGrnFormData(kind: PartKind): Promise<GrnFormData> {
     defaultBranchId: restricted ? (user.branchId as string) : (branches[0]?.id ?? null),
     suppliers: suppliers.map((s) => {
       const m = effectiveMargin({ partsMarginRule: s.partsMarginRule, partsMarginPercent: s.partsMarginPercent, creditDays: s.creditDays }, defaults)
-      return { id: s.id, name: s.name, rule: m.rule, creditDays: m.creditDays, percent: owner ? m.percent : null }
+      return { id: s.id, name: s.name, kind: s.kind as SupplierKindKey, rule: m.rule, creditDays: m.creditDays, percent: owner ? m.percent : null }
     }),
     vendors,
     items,
     isOwner: owner,
+  }
+}
+
+/**
+ * The GRN form lists every supplier. Choosing a bike-only supplier offers to mark it as also selling parts: this does that
+ * (needs "Manage suppliers", is audit logged) and returns the supplier with its credit days / margin defaults.
+ */
+export async function markSupplierSellsParts(supplierId: string): Promise<{ success: true; supplier: GrnFormSupplier } | { success: false; message: string }> {
+  try {
+    const user = await requirePermission("MANAGE_SUPPLIERS")
+    const organizationId = user.organizationId
+    const defaults = await loadOrgPartsDefaults(prisma, organizationId)
+    const supplier = await prisma.$transaction(async (tx) => {
+      const found = await tx.supplier.findFirst({ where: { id: supplierId, organizationId } })
+      if (!found) throw new Error("Supplier not found.")
+      if ((found.kind as SupplierKindKey) !== "BIKES") return found
+      const updated = await tx.supplier.update({ where: { id: found.id }, data: { kind: "BOTH" } })
+      await recordAudit(tx, actorOf(user), {
+        action: "SUPPLIER_UPDATED",
+        entityType: "Supplier",
+        entityId: updated.id,
+        description: `Supplier "${updated.name}" marked as also selling parts (Bikes + parts) from the parts GRN form`,
+      })
+      return updated
+    })
+    const m = effectiveMargin({ partsMarginRule: supplier.partsMarginRule, partsMarginPercent: supplier.partsMarginPercent, creditDays: supplier.creditDays }, defaults)
+    revalidatePath("/dashboard/suppliers/list")
+    return { success: true, supplier: { id: supplier.id, name: supplier.name, kind: supplier.kind as SupplierKindKey, rule: m.rule, creditDays: m.creditDays, percent: isOwner(user) ? m.percent : null } }
+  } catch (error) {
+    return failure("markSupplierSellsParts", error)
   }
 }
 

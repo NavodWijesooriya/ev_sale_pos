@@ -26,6 +26,8 @@ import { branchFilter, hasPermission } from "@/lib/permissions"
 import { buildRmvInfo } from "@/lib/rmv-info"
 import { activeSale } from "@/lib/sale-status"
 import { redactForUser } from "@/lib/redact"
+import { commitPartLines, planPartLines } from "@/lib/parts-sale-server"
+import type { AuthorizedUser } from "@/lib/authorize"
 import { bikeSalePrice } from "@/lib/sale-price"
 import {
   createNewSaleSchema,
@@ -249,12 +251,19 @@ export async function createNewSale(
       const warrantyCharge =
         data.warrantyOption === saleWarrantyOptions[1] ? extendedWarrantyPrice : 0
       const isFinance = data.paymentType === "FINANCE" || Boolean(financeCompanyId)
+      // Spare parts & accessories on the same invoice: stock is checked and locked at the bike's branch, inside this
+      // transaction. They are paid by the customer unless the cashier ticked "include in finance".
+      const partsPlan = await planPartLines(tx, user as AuthorizedUser, organizationId, vehicle.branchId, data.partLines ?? [])
+      const partsFinanced = isFinance && data.partsInFinance ? partsPlan.total : 0
       // Customer-paid charges are decided here from the owner's settings (never taken from the client) and saved
       // on the sale, so a later settings change does not touch this sale. They are not part of the commission basis
       // or of the finance amount: the finance loan (and the receivable) cover the bike price only.
       const rmvCharge = rmvChargeFor(chargeSettings, isFinance)
       const thirdPartyInsurance = data.thirdPartyInsurance ? chargeSettings.thirdPartyInsurance : 0
       const financeAmt = isFinance ? (data.financeAmount ?? 0) : 0
+      // What the finance company owes in total: the bike loan plus any parts the cashier put on finance. Commission and
+      // the seller's commission stay on the bike loan only (financeAmt).
+      const financeAmtSaved = financeAmt + partsFinanced
       const downPmt = isFinance ? (data.downPayment ?? 0) : 0
       const financeCommissionApplies = isFinance && commissionsAllowed
       const commBasis = financeCommissionApplies ? (data.commissionBasis ?? "FINANCE_AMOUNT") : "FINANCE_AMOUNT"
@@ -276,7 +285,8 @@ export async function createNewSale(
           : commBasis === "FIXED"
             ? Math.round(commRate)
             : Math.round((financeAmt * commRate) / 100)
-      const financeCommissionManual = financeCommissionApplies && commissionAmountGiven && Math.abs(finalCommissionAmt - commissionFromBasis) > 0.5
+      // Parts on finance make the saved finance amount differ from the bike loan, so the commission is kept as worked out here.
+      const financeCommissionManual = financeCommissionApplies && ((commissionAmountGiven && Math.abs(finalCommissionAmt - commissionFromBasis) > 0.5) || partsFinanced > 0)
       // Insurance commission is computed here, never taken from the client:
       // Rs. 2,000 for Full Insurance on a cash sale, otherwise 0.
       const insuranceType = data.insuranceType
@@ -300,7 +310,9 @@ export async function createNewSale(
           tinNumber: normalizeTin(data.tinNumber) ?? normalizeTin(pendingAdvance?.tinNumber),
           paymentMethod: isFinance ? (data.paymentMethod === "Cash" ? "Leasing" : data.paymentMethod) : data.paymentMethod,
           paymentType: isFinance ? "FINANCE" : "CASH",
-          financeAmount: financeAmt,
+          financeAmount: financeAmtSaved,
+          partsTotal: partsPlan.total,
+          partsFinanced,
           downPayment: downPmt,
           commissionBasis: commBasis,
           commissionRate: commRate,
@@ -335,12 +347,12 @@ export async function createNewSale(
             financeDetail: {
               create: {
                 financeCompany: financeCompany?.name || "Finance Company",
-                totalFinanceAmount: financeAmt,
+                totalFinanceAmount: financeAmtSaved,
                 downPaymentPaid: downPmt,
                 dealerCommission: finalCommissionAmt || null,
                 // The finance company now owes the dealership the finance amount (tracked as a receivable)
                 financeCompanyId,
-                ...initialFinanceTracking(financeAmt),
+                ...initialFinanceTracking(financeAmtSaved),
               },
             },
           } : {}),
@@ -357,12 +369,16 @@ export async function createNewSale(
         select: { id: true, invoiceNumber: true },
       })
 
+      if (partsPlan.lines.length > 0) {
+        await commitPartLines(tx, user as AuthorizedUser, organizationId, partsPlan, { saleId: sale.id, invoiceNumber: sale.invoiceNumber }, { financed: partsFinanced > 0 })
+      }
+
       await recordAudit(tx, actor, {
         action: "SALE_CREATED",
         entityType: "Sale",
         entityId: sale.id,
         branchId: vehicle.branchId,
-        description: `Invoice ${sale.invoiceNumber}: ${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName} (${vehicle.chassisNumber}), ${isFinance ? "finance" : "cash"} sale (RMV ${rmvCharge}, third-party insurance ${thirdPartyInsurance})`,
+        description: `Invoice ${sale.invoiceNumber}: ${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName} (${vehicle.chassisNumber}), ${isFinance ? "finance" : "cash"} sale (RMV ${rmvCharge}, third-party insurance ${thirdPartyInsurance})${partsPlan.lines.length > 0 ? `; parts & accessories ${partsPlan.lines.map((l) => `${l.quantity} x ${l.sku}`).join(", ")} (Rs. ${partsPlan.total})${partsFinanced > 0 ? " on finance" : ""}` : ""}`,
       })
 
       // What the seller earns on this sale (staff commission), frozen with the rates in force today.
@@ -391,6 +407,11 @@ export async function createNewSale(
     revalidatePath("/dashboard/customers")
     revalidatePath("/dashboard/customers/sales")
     revalidatePath("/dashboard/sales/advances")
+    if (data.partLines?.length) {
+      revalidatePath("/dashboard/parts/spare-parts/stock")
+      revalidatePath("/dashboard/parts/accessories/stock")
+      revalidatePath("/dashboard/reports")
+    }
 
     return { success: true, ...result }
   } catch (error) {

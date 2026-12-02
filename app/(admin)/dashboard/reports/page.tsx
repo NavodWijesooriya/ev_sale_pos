@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { redirect } from "next/navigation"
 import { getAuthSession } from "@/lib/auth"
 import { hasPermission } from "@/lib/permissions"
@@ -24,6 +25,21 @@ export default async function ReportsPage() {
   // Fetch unified reports data spanning sales, commissions, advances, service, and GRN batches
   const data = await getUnifiedReportsData()
 
-  return <AdvancedReportsDashboard initialData={data} />
+  return (
+    <div className="space-y-4">
+      <nav aria-label="Parts and service reports" className="flex flex-wrap gap-2 text-sm print:hidden">
+        {[
+          ["/dashboard/reports/parts-sales", "Parts & accessories sales"],
+          ["/dashboard/reports/service-income", "Service income"],
+          ["/dashboard/reports/parts-stock", "Parts & accessories stock"],
+        ].map(([href, label]) => (
+          <Link key={href} href={href} className="rounded-md border px-3 py-1.5 font-medium text-primary hover:bg-muted">
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <AdvancedReportsDashboard initialData={data} />
+    </div>
+  )
 }
 

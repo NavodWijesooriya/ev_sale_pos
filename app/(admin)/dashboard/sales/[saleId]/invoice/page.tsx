@@ -94,6 +94,7 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
         },
       },
       financeDetail: true,
+      partLines: { orderBy: { createdAt: "asc" } },
       financeCompany: {
         select: {
           id: true,
@@ -113,5 +114,22 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
     notFound()
   }
 
-  return <PrintableInvoice sale={sale} />
+  const { partLines, ...rest } = sale
+  return (
+    <PrintableInvoice
+      sale={{
+        ...rest,
+        partLines: partLines.map((l) => ({
+          id: l.id,
+          sku: l.sku,
+          itemName: l.itemName,
+          itemType: l.itemType,
+          quantity: l.quantity,
+          unitPrice: l.unitPrice,
+          discount: l.discount,
+          lineTotal: l.lineTotal,
+        })),
+      }}
+    />
+  )
 }

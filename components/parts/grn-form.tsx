@@ -5,10 +5,11 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { LoaderCircle, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
-import { createPartsGrn, type GrnFormData } from "@/app/actions/parts-grn"
+import { createPartsGrn, markSupplierSellsParts, type GrnFormData, type GrnFormSupplier } from "@/app/actions/parts-grn"
 import { formatMoney, nativeSelectClass, todayISO } from "@/components/suppliers/shared"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -28,7 +29,11 @@ const num = (v: string) => (v.trim() === "" ? NaN : Number(v))
 export function PartsGrnForm({ kind, data }: { kind: PartKind; data: GrnFormData }) {
   const router = useRouter()
   const title = PART_KINDS[kind].title
-  const hasSuppliers = data.suppliers.length > 0
+  // Every supplier is listed. Bike-only ones are offered under "Bike suppliers" and can be switched to Bikes + parts.
+  const [suppliers, setSuppliers] = React.useState<GrnFormSupplier[]>(data.suppliers)
+  const [switchOffer, setSwitchOffer] = React.useState<GrnFormSupplier | null>(null)
+  const [switching, setSwitching] = React.useState(false)
+  const hasSuppliers = suppliers.length > 0
   const [sourceType, setSourceType] = React.useState<"SUPPLIER" | "VENDOR">(hasSuppliers ? "SUPPLIER" : "VENDOR")
   const [sourceId, setSourceId] = React.useState("")
   const [branchId, setBranchId] = React.useState(data.defaultBranchId ?? "")
@@ -42,9 +47,38 @@ export function PartsGrnForm({ kind, data }: { kind: PartKind; data: GrnFormData
   const [lines, setLines] = React.useState<Line[]>([newLine()])
   const [busy, setBusy] = React.useState(false)
 
-  const supplier = sourceType === "SUPPLIER" ? data.suppliers.find((s) => s.id === sourceId) : undefined
+  const supplier = sourceType === "SUPPLIER" ? suppliers.find((s) => s.id === sourceId && s.kind !== "BIKES") : undefined
   const rule = supplier?.rule ?? null
   const percent = supplier?.percent ?? null
+
+  function pickSource(id: string) {
+    if (sourceType === "SUPPLIER") {
+      const picked = suppliers.find((s) => s.id === id)
+      if (picked?.kind === "BIKES") {
+        // A bike-only supplier: ask before turning it into a Bikes + parts supplier.
+        setSourceId("")
+        setSwitchOffer(picked)
+        return
+      }
+    }
+    setSourceId(id)
+  }
+
+  async function confirmSwitch() {
+    if (!switchOffer) return
+    setSwitching(true)
+    try {
+      const result = await markSupplierSellsParts(switchOffer.id)
+      if (!result.success) return toast.error(result.message)
+      setSuppliers((current) => current.map((s) => (s.id === result.supplier.id ? result.supplier : s)))
+      setSourceId(result.supplier.id)
+      setPaymentMode("CREDIT")
+      toast.success(`${result.supplier.name} now sells parts too (Bikes + parts).`)
+      setSwitchOffer(null)
+    } finally {
+      setSwitching(false)
+    }
+  }
 
   function changeSourceType(next: "SUPPLIER" | "VENDOR") {
     setSourceType(next)
@@ -143,11 +177,22 @@ export function PartsGrnForm({ kind, data }: { kind: PartKind; data: GrnFormData
           </div>
           <div className="space-y-2">
             <Label htmlFor="g-source">{sourceType === "SUPPLIER" ? "Supplier" : "Vendor"}</Label>
-            <select id="g-source" className={nativeSelectClass} value={sourceId} onChange={(e) => setSourceId(e.target.value)} required>
+            <select id="g-source" className={nativeSelectClass} value={sourceId} onChange={(e) => pickSource(e.target.value)} required>
               <option value="">Select</option>
-              {(sourceType === "SUPPLIER" ? data.suppliers : data.vendors).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {sourceType === "SUPPLIER" ? (
+                <>
+                  <optgroup label="Parts suppliers">
+                    {suppliers.filter((s) => s.kind !== "BIKES").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </optgroup>
+                  <optgroup label="Bike suppliers">
+                    {suppliers.filter((s) => s.kind === "BIKES").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </optgroup>
+                </>
+              ) : (
+                data.vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)
+              )}
             </select>
-            {sourceType === "SUPPLIER" && !hasSuppliers && <p className="text-xs text-amber-600">No supplier sells parts yet. Set a supplier&apos;s type to Parts or Bikes + parts.</p>}
+            {sourceType === "SUPPLIER" && !hasSuppliers && <p className="text-xs text-amber-600">No suppliers yet. Add one in Supplier Management.</p>}
             {sourceType === "VENDOR" && data.vendors.length === 0 && <p className="text-xs text-amber-600">Add the vendor in Supplier Management, Outside Vendors.</p>}
           </div>
           <div className="space-y-2">
@@ -265,6 +310,20 @@ export function PartsGrnForm({ kind, data }: { kind: PartKind; data: GrnFormData
         <Button type="submit" disabled={busy || !sourceId} data-testid="save-grn">{busy && <LoaderCircle className="size-4 animate-spin" />} Save GRN</Button>
         <Link href={`/dashboard/parts/${kind}/grn`} className="inline-flex h-9 items-center px-3 text-sm text-muted-foreground hover:underline">Cancel</Link>
       </div>
+      <Dialog open={Boolean(switchOffer)} onOpenChange={(open) => !open && !switching && setSwitchOffer(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Mark {switchOffer?.name} as also selling parts?</DialogTitle>
+            <DialogDescription>
+              {switchOffer?.name} is a bike supplier (Bikes). Mark it as Bikes + parts to receive spare parts and accessories from it. Its credit days and margin default to the dealership parts settings, and this change is logged.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setSwitchOffer(null)} disabled={switching}>No, choose another</Button>
+            <Button type="button" onClick={confirmSwitch} disabled={switching}>{switching && <LoaderCircle className="size-4 animate-spin" />} Yes, mark as Bikes + parts</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </form>
   )
 }

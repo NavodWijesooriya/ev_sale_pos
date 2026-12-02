@@ -64,6 +64,7 @@ export const navigationItems: NavItem[] = [
     children: [
       { title: "New Sale (POS)", href: "/dashboard/sales/new", anyPermission: ["CREATE_SALE"] },
       { title: "Sales History", href: "/dashboard/sales/history", anyPermission: ["CREATE_SALE"] },
+      { title: "Parts & Accessories Sales", href: "/dashboard/sales/parts", anyPermission: ["CREATE_SALE"] },
       { title: "Advance Payments", href: "/dashboard/sales/advances", anyPermission: ["CREATE_SALE"] },
       {
         title: "Advance Transfers & Reports",
@@ -133,6 +134,7 @@ export const navigationItems: NavItem[] = [
       { title: "Items", href: "/dashboard/parts/spare-parts/items" },
       { title: "Stock", href: "/dashboard/parts/spare-parts/stock" },
       { title: "GRN", href: "/dashboard/parts/spare-parts/grn" },
+      { title: "Stock Report", href: "/dashboard/reports/parts-stock?type=SPARE_PART" },
     ],
   },
   {
@@ -144,6 +146,7 @@ export const navigationItems: NavItem[] = [
       { title: "Items", href: "/dashboard/parts/accessories/items" },
       { title: "Stock", href: "/dashboard/parts/accessories/stock" },
       { title: "GRN", href: "/dashboard/parts/accessories/grn" },
+      { title: "Stock Report", href: "/dashboard/reports/parts-stock?type=ACCESSORY" },
     ],
   },
   {

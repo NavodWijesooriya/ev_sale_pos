@@ -20,6 +20,8 @@ import {
   printDocumentA4,
 } from "@/lib/download-document-pdf"
 import { toast } from "sonner"
+import { PartsInvoiceSection } from "@/components/sales/parts-invoice-section"
+import type { PartInvoiceLine } from "@/lib/parts-sale"
 
 export interface InvoiceSaleData {
   id: string
@@ -34,6 +36,11 @@ export interface InvoiceSaleData {
   /** Names of the free items given with the sale (saved as they were). */
   freeItems?: string[] | null
   freeServices?: number | null
+  /** Spare parts & accessories sold on this invoice (empty on a plain bike invoice). */
+  partLines?: PartInvoiceLine[]
+  partsTotal?: number | null
+  /** The part of partsTotal the finance company pays (already inside financeAmount). */
+  partsFinanced?: number | null
   /** Offices of the finance / insurance company chosen on the sale (names as saved). */
   financeOfficeName?: string | null
   insuranceOfficeName?: string | null
@@ -159,7 +166,13 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
   const thirdPartyInsurance = sale.thirdPartyInsurance ?? 0
   const chargesTotal = rmvCharge + thirdPartyInsurance
   // Bike price + RMV + third-party insurance (+ warranty / additional charges), before any advance or discount.
-  const grandTotal = vehicleTotalPrice + chargesTotal
+  // Spare parts & accessories: sold on this invoice but never part of the bike price. A plain bike invoice has none, and
+  // then every figure below is exactly as before.
+  const partsTotal = sale.partLines && sale.partLines.length > 0 ? (sale.partsTotal ?? 0) : 0
+  const partsFinanced = Math.min(partsTotal, sale.partsFinanced ?? 0)
+  const partsPaidByCustomer = partsTotal - partsFinanced
+  const grandTotal = vehicleTotalPrice + chargesTotal + partsTotal
+  const saleTotalWithParts = sale.totalAmount + partsTotal
   const financeAmount = sale.financeAmount || sale.financeDetail?.totalFinanceAmount || 0
   // The down payment shown includes any additional down payment the customer has paid since (see Delivery Orders).
   const additionalDue = sale.additionalDownPaymentDue ?? 0
@@ -178,12 +191,12 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
   const recordedPaidAmount = isFinance
     ? downPaymentPaid + (sale.financeDetail?.receivedAmount ?? (sale.financeDetail?.status === FinanceStatus.Received ? financeAmount : 0))
     : ["paid", "completed"].includes(sale.status.toLowerCase())
-      ? sale.totalAmount
+      ? saleTotalWithParts
       : 0
-  const paidAmount = isFinance ? downPaymentPaid : Math.min(sale.totalAmount, recordedPaidAmount)
+  const paidAmount = isFinance ? downPaymentPaid : Math.min(saleTotalWithParts, recordedPaidAmount)
   const balanceDue = isFinance
-    ? Math.max(0, vehicleTotalPrice - downPaymentPaid - financeAmount)
-    : Math.max(0, sale.totalAmount - paidAmount)
+    ? Math.max(0, vehicleTotalPrice + partsFinanced - downPaymentPaid - financeAmount)
+    : Math.max(0, saleTotalWithParts - paidAmount)
 
   const handlePrint = () => {
     if (documentRef.current) {
@@ -307,8 +320,10 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
         style={{
           boxSizing: "border-box",
           width: "210mm",
-          height: "297mm",
-          maxHeight: "297mm",
+          // A plain bike invoice is exactly one A4 page; with spare parts lines the sheet grows to fit them.
+          height: partsTotal > 0 ? "auto" : "297mm",
+          minHeight: "297mm",
+          maxHeight: partsTotal > 0 ? "none" : "297mm",
           margin: "0 auto",
           padding: "12mm 14mm",
           backgroundColor: "#ffffff",
@@ -318,7 +333,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
           justifyContent: "space-between",
           boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)",
           borderRadius: "3px",
-          overflow: "hidden",
+          overflow: partsTotal > 0 ? "visible" : "hidden",
           fontFamily:
             '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
           lineHeight: 1.35,
@@ -889,6 +904,10 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
             </table>
           </section>
 
+          {sale.partLines && sale.partLines.length > 0 && (
+            <PartsInvoiceSection lines={sale.partLines} freeItems={sale.freeItems ?? []} />
+          )}
+
           {/* FINANCIAL SUMMARY & PAYMENT DETAILS */}
           <section
             aria-label="Payment summary"
@@ -989,7 +1008,13 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                       <strong style={{ color: "#0f172a" }}>{formatLKR(thirdPartyInsurance)}</strong>
                     </>
                   )}
-                  {chargesTotal > 0 && (
+                  {partsTotal > 0 && (
+                    <>
+                      <span style={{ color: "#64748b" }}>Spare Parts &amp; Accessories:</span>
+                      <strong style={{ color: "#0f172a" }}>{formatLKR(partsTotal)}</strong>
+                    </>
+                  )}
+                  {(chargesTotal > 0 || partsTotal > 0) && (
                     <>
                       <span style={{ color: "#64748b" }}>Grand Total:</span>
                       <strong style={{ color: "#0f172a" }}>{formatLKR(grandTotal)}</strong>
@@ -1162,7 +1187,20 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                 <strong style={{ color: "#0f172a" }} data-testid="invoice-third-party-insurance">{formatLKR(thirdPartyInsurance)}</strong>
               </div>
               )}
-              {chargesTotal > 0 && (
+              {partsTotal > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "12px",
+                    color: "#475569",
+                  }}
+                >
+                  <span>Spare Parts &amp; Accessories</span>
+                  <strong style={{ color: "#0f172a" }} data-testid="invoice-parts-line-total">{formatLKR(partsTotal)}</strong>
+                </div>
+              )}
+              {(chargesTotal > 0 || partsTotal > 0) && (
                 <div
                   style={{
                     display: "flex",
@@ -1189,7 +1227,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                       color: "#2563eb",
                     }}
                   >
-                    <span>Finance Amount (Loan)</span>
+                    <span>Finance Amount (Loan){partsFinanced > 0 ? " incl. parts" : ""}</span>
                     <strong>− {formatLKR(financeAmount)}</strong>
                   </div>
                   <div
@@ -1216,7 +1254,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                       <strong>− {formatLKR(advanceDeduction)}</strong>
                     </div>
                   )}
-                  {(advanceDeduction > 0 || chargesTotal > 0) && (
+                  {(advanceDeduction > 0 || chargesTotal > 0 || partsPaidByCustomer > 0) && (
                     <div
                       style={{
                         display: "flex",
@@ -1225,8 +1263,8 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                         color: "#0f172a",
                       }}
                     >
-                      <span>Net Cash Collected at Desk{chargesTotal > 0 ? " (incl. RMV / insurance)" : ""}</span>
-                      <strong>{formatLKR(netDownPaymentCollected + chargesTotal)}</strong>
+                      <span>Net Cash Collected at Desk{chargesTotal > 0 ? " (incl. RMV / insurance)" : ""}{partsPaidByCustomer > 0 ? " + parts" : ""}</span>
+                      <strong>{formatLKR(netDownPaymentCollected + chargesTotal + partsPaidByCustomer)}</strong>
                     </div>
                   )}
                 </>
@@ -1283,7 +1321,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                     color: "#047857",
                   }}
                 >
-                  {formatLKR(isFinance ? (downPaymentPaid > 0 ? (advanceDeduction > 0 ? netDownPaymentCollected : downPaymentPaid) + chargesTotal : sale.totalAmount) : sale.totalAmount)}
+                  {formatLKR(isFinance ? (downPaymentPaid > 0 ? (advanceDeduction > 0 ? netDownPaymentCollected : downPaymentPaid) + chargesTotal + partsPaidByCustomer : sale.totalAmount + partsPaidByCustomer) : saleTotalWithParts)}
                 </span>
               </div>
               <div
@@ -1295,7 +1333,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                 }}
               >
                 <span>{isFinance ? "Down Payment Settled" : "Amount Paid / Settled"}</span>
-                <strong style={{ color: "#047857" }}>{formatLKR(isFinance ? downPaymentPaid + chargesTotal : paidAmount)}</strong>
+                <strong style={{ color: "#047857" }}>{formatLKR(isFinance ? downPaymentPaid + chargesTotal + partsPaidByCustomer : paidAmount)}</strong>
               </div>
               <div
                 style={{

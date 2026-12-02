@@ -43,6 +43,7 @@ export const MOVEMENT_LABELS: Record<string, string> = {
   ADJUSTMENT: "Adjustment",
   TRANSFER_OUT: "Transfer out",
   TRANSFER_IN: "Transfer in",
+  SALE_CANCEL: "Sale cancelled",
 }
 
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100

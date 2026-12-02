@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { optionalTinSchema } from "@/lib/validations/tin"
+import { partLinesSchema } from "@/lib/parts-sale"
 
 export const salePaymentMethods = ["Cash", "Leasing", "Card", "Bank Transfer"] as const
 
@@ -62,6 +63,10 @@ export const createNewSaleSchema = z.object({
   thirdPartyInsurance: z.boolean().optional(),
   // Optional customer TIN; when blank, the TIN of the advance being used (if any) is carried in.
   tinNumber: optionalTinSchema,
+  // Spare parts & accessories sold on the same invoice (the server re-reads every item and price rule).
+  partLines: partLinesSchema.optional(),
+  // Finance sale only: put the parts on the finance loan too (default: the customer pays for them).
+  partsInFinance: z.boolean().optional(),
 })
 
 export type CreateNewSaleInput = z.infer<typeof createNewSaleSchema>

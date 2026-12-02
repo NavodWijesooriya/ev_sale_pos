@@ -72,6 +72,8 @@ model Organization {
   serviceRecords             ServiceRecord[]
   testRides                  TestRide[]
   spareParts                 SparePart[]
+  partsSales                 PartsSale[]
+  partSaleLines              PartSaleLine[]
   serviceJobs                ServiceJob[]
   auditLogs                  AuditLog[]
   commissionSettings         CommissionSettings?
@@ -271,6 +273,8 @@ model Branch {
   partStocks         PartStock[]
   partStockMovements PartStockMovement[]
   partsGrns          PartsGrn[]
+  partsSales         PartsSale[]
+  partSaleLines      PartSaleLine[]
 }
 
 // ==========================================
@@ -602,6 +606,7 @@ model Customer {
   transfersFrom            VehicleOwnershipTransfer[] @relation("OwnershipTransferFrom")
   transfersTo              VehicleOwnershipTransfer[] @relation("OwnershipTransferTo")
   dmtOwned                 DMTRegistration[]          @relation("DmtOwner")
+  partsSales               PartsSale[]
 
   // A NIC identifies one customer per dealership (NULL stays allowed many times).
   @@unique([organizationId, nic])
@@ -727,6 +732,13 @@ model Sale {
   freeItemLinks   SaleFreeItem[]
   staffCommission StaffSaleCommission?
   deliveryOrder   DeliveryOrder?
+  partLines       PartSaleLine[]
+
+  // Spare parts & accessories sold on this invoice (sum of the lines). totalAmount stays the bike side only; the
+  // invoice grand total is totalAmount + partsTotal. partsFinanced is the part of partsTotal the finance company pays
+  // (the cashier ticked "include in finance"): it is already inside financeAmount.
+  partsTotal    Float @default(0)
+  partsFinanced Float @default(0)
 
   // Cancellation (void / customer return). The sale is never deleted: it stays with status CANCELLED.
   cancelledAt           DateTime?
@@ -1075,6 +1087,7 @@ model SparePart {
   stocks       PartStock[]
   movements    PartStockMovement[]
   grnLines     PartsGrnLine[]
+  saleLines    PartSaleLine[]
 
   @@unique([organizationId, sku])
   @@index([organizationId, name])
@@ -1105,6 +1118,7 @@ enum PartMovementType {
   ADJUSTMENT
   TRANSFER_OUT
   TRANSFER_IN
+  SALE_CANCEL
 }
 
 // Append-only stock ledger. quantity is signed; balanceAfter is the branch balance after the movement.
@@ -1271,6 +1285,10 @@ model ServicePart {
   quantity     Int
   unitPrice    Float
   totalPrice   Float
+  // Snapshot at the time of the job (cost = the item's average cost then).
+  unitCost     Float      @default(0)
+  itemName     String?
+  sku          String?
   createdAt    DateTime   @default(now())
 
   @@unique([serviceJobId, sparePartId])
@@ -1959,4 +1977,77 @@ model SupplierBikeChequeEvent {
   createdAt  DateTime           @default(now())
 
   @@index([chequeId])
+}
+
+// ==========================================
+// Selling spare parts & accessories
+// ==========================================
+
+// A sale with NO bike (parts / accessories only). Bike sales keep their parts lines on the Sale itself.
+model PartsSale {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branchId       String
+  branch         Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customerId     String?
+  customer       Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName   String // "Walk-in customer" when nobody was picked
+  customerPhone  String?
+  userId         String?
+  soldByName     String
+  saleDate       DateTime     @default(now())
+  invoiceNumber  String       @unique
+  subtotal       Float
+  totalAmount    Float
+  paymentMethod  String // Cash | Card | Bank Transfer
+  note           String?
+  status         String       @default("Completed") // Completed | CANCELLED
+  createdAt      DateTime     @default(now())
+
+  cancelledAt        DateTime?
+  cancelledById      String?
+  cancelledByName    String?
+  cancelReason       String?
+  cancelRefundAmount Float     @default(0)
+  cancelRefundMethod String?
+
+  lines PartSaleLine[]
+
+  @@index([organizationId, saleDate])
+  @@index([organizationId, branchId, saleDate])
+  @@index([customerId])
+}
+
+// One item sold. Belongs to a bike Sale (saleId) or to a PartsSale (partsSaleId), never both. Name, SKU, type and the
+// unit cost / price are snapshots: later catalogue edits never change a printed invoice or a report.
+model PartSaleLine {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branchId       String
+  branch         Branch       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  saleId         String?
+  sale           Sale?        @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  partsSaleId    String?
+  partsSale      PartsSale?   @relation(fields: [partsSaleId], references: [id], onDelete: Cascade)
+  itemId         String
+  item           SparePart    @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  itemName       String
+  sku            String
+  itemType       PartItemType
+  categoryName   String?
+  quantity       Int
+  unitCost       Float // the item's average cost when it was sold
+  listPrice      Float // the item's selling price when it was sold
+  unitPrice      Float // price charged (can be below list: a discount)
+  discount       Float        @default(0) // extra amount taken off the whole line
+  lineTotal      Float // unitPrice x quantity - discount
+  financed       Boolean      @default(false) // paid by the finance company (bike sales only)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, itemId])
+  @@index([saleId])
+  @@index([partsSaleId])
 }

@@ -7,6 +7,8 @@
  *   2. finance commission (per finance sale; received = settled),
  *   3. insurance commission (per sale; received = settled).
  * Free items are supplied by the supplier at no cost, so nothing is deducted for them.
+ * Selling spare parts and accessories and doing service jobs add three more lines that are earned the moment they are sold
+ * (expected = received): spare parts profit, accessories profit (price - cost) and service labour income.
  */
 
 import { requireOwner } from "@/lib/authorize"
@@ -14,6 +16,7 @@ import { colomboDayRange, colomboMonthKey, parseDateKey } from "@/lib/dates"
 import { prisma } from "@/lib/prisma"
 import { activeSale } from "@/lib/sale-status"
 import { getSupplierCommissionByMonth } from "@/app/actions/supplier-commission"
+import { loadServiceIncome, loadSoldLines } from "@/lib/parts-report-server"
 
 export interface IncomeFilters {
   /** "YYYY-MM-DD" (Colombo). Default: the first of this month. */
@@ -34,6 +37,9 @@ export interface IncomeMonthRow {
   supplier: IncomeAmounts | null
   finance: IncomeAmounts
   insurance: IncomeAmounts
+  sparePartsProfit: IncomeAmounts
+  accessoriesProfit: IncomeAmounts
+  serviceLabour: IncomeAmounts
   total: IncomeAmounts
 }
 
@@ -54,7 +60,15 @@ export interface IncomeReport {
   branches: Array<{ id: string; name: string }>
   /** Supplier commission is worked out for the whole dealership, so it is left out when one branch is chosen. */
   supplierIncluded: boolean
-  totals: { supplier: IncomeAmounts | null; finance: IncomeAmounts; insurance: IncomeAmounts; total: IncomeAmounts }
+  totals: {
+    supplier: IncomeAmounts | null
+    finance: IncomeAmounts
+    insurance: IncomeAmounts
+    sparePartsProfit: IncomeAmounts
+    accessoriesProfit: IncomeAmounts
+    serviceLabour: IncomeAmounts
+    total: IncomeAmounts
+  }
   months: IncomeMonthRow[]
   sales: IncomeSaleRow[]
 }
@@ -89,7 +103,7 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
   const branchId = branches.some((b) => b.id === filters.branchId) ? (filters.branchId as string) : ""
   const supplierIncluded = !branchId
 
-  const [sales, supplierMonths] = await Promise.all([
+  const [sales, supplierMonths, soldLines, serviceRows] = await Promise.all([
     prisma.sale.findMany({
       where: {
         organizationId,
@@ -113,13 +127,15 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
       orderBy: { saleDate: "desc" },
     }),
     supplierIncluded ? getSupplierCommissionByMonth(colomboMonthKey(start), colomboMonthKey(end)) : Promise.resolve([]),
+    loadSoldLines(prisma, organizationId, { start, end, branchId: branchId || undefined }),
+    loadServiceIncome(prisma, organizationId, { start, end }, branchId || null),
   ])
 
   const monthMap = new Map<string, IncomeMonthRow>()
   const ensureMonth = (key: string) => {
     let row = monthMap.get(key)
     if (!row) {
-      row = { month: key, monthLabel: monthLabel(key), supplier: supplierIncluded ? { ...ZERO } : null, finance: { ...ZERO }, insurance: { ...ZERO }, total: { ...ZERO } }
+      row = { month: key, monthLabel: monthLabel(key), supplier: supplierIncluded ? { ...ZERO } : null, finance: { ...ZERO }, insurance: { ...ZERO }, sparePartsProfit: { ...ZERO }, accessoriesProfit: { ...ZERO }, serviceLabour: { ...ZERO }, total: { ...ZERO } }
       monthMap.set(key, row)
     }
     return row
@@ -148,6 +164,29 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
     })
   }
 
+  // Spare parts / accessories profit (price - cost on each sold line) and service labour: earned when sold / done.
+  let sparePartsProfit = { ...ZERO }
+  let accessoriesProfit = { ...ZERO }
+  let serviceLabour = { ...ZERO }
+  const earned = (value: number): IncomeAmounts => ({ expected: round2(value), received: round2(value) })
+  for (const line of soldLines) {
+    const profit = earned(line.lineTotal - line.unitCost * line.quantity)
+    const month = ensureMonth(colomboMonthKey(line.createdAt))
+    if (line.itemType === "SPARE_PART") {
+      month.sparePartsProfit = add(month.sparePartsProfit, profit)
+      sparePartsProfit = add(sparePartsProfit, profit)
+    } else {
+      month.accessoriesProfit = add(month.accessoriesProfit, profit)
+      accessoriesProfit = add(accessoriesProfit, profit)
+    }
+  }
+  for (const job of serviceRows) {
+    const labour = earned(job.labour)
+    const month = ensureMonth(colomboMonthKey(job.serviceDate))
+    month.serviceLabour = add(month.serviceLabour, labour)
+    serviceLabour = add(serviceLabour, labour)
+  }
+
   let supplier: IncomeAmounts | null = null
   if (supplierIncluded) {
     supplier = { ...ZERO }
@@ -160,7 +199,7 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
   }
 
   const months = [...monthMap.values()]
-    .map((row) => ({ ...row, total: add(add(row.supplier ?? ZERO, row.finance), row.insurance) }))
+    .map((row) => ({ ...row, total: [row.finance, row.insurance, row.sparePartsProfit, row.accessoriesProfit, row.serviceLabour].reduce(add, row.supplier ?? ZERO) }))
     .sort((a, b) => b.month.localeCompare(a.month))
 
   return {
@@ -169,7 +208,15 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
     branchId,
     branches,
     supplierIncluded,
-    totals: { supplier, finance, insurance, total: add(add(supplier ?? ZERO, finance), insurance) },
+    totals: {
+      supplier,
+      finance,
+      insurance,
+      sparePartsProfit,
+      accessoriesProfit,
+      serviceLabour,
+      total: [finance, insurance, sparePartsProfit, accessoriesProfit, serviceLabour].reduce(add, supplier ?? ZERO),
+    },
     months,
     sales: saleRows,
   }

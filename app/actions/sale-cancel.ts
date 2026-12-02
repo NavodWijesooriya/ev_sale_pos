@@ -8,6 +8,7 @@ import { recordAudit } from "@/lib/audit"
 import { requirePermission } from "@/lib/authorize"
 import { branchFilter } from "@/lib/permissions"
 import { voidStaffCommissionForSale } from "@/lib/staff-compensation"
+import { returnPartLines } from "@/lib/parts-sale-server"
 import {
   CANCEL_REFUND_METHODS,
   CANCEL_TYPES,
@@ -138,6 +139,8 @@ async function loadSaleForCancel(client: Client, organizationId: string, saleId:
       saleDate: true,
       status: true,
       totalAmount: true,
+      partsTotal: true,
+      partsFinanced: true,
       paymentType: true,
       financeAmount: true,
       additionalDownPaymentDue: true,
@@ -168,6 +171,7 @@ function blockerInput(sale: NonNullable<Awaited<ReturnType<typeof loadSaleForCan
 /** The most the customer can be handed back: what they paid themselves (the finance company's share is not theirs). */
 function maxRefundFor(sale: {
   totalAmount: number
+  partsTotal: number
   paymentType: string | null
   financeAmount: number
   additionalDownPaymentDue: number
@@ -175,7 +179,7 @@ function maxRefundFor(sale: {
 }) {
   // An additional down payment the customer has not paid yet cannot be refunded.
   const unpaidExtra = Math.max(0, sale.additionalDownPaymentDue - sale.additionalDownPaymentPaid)
-  return round2(Math.max(0, sale.totalAmount - (sale.paymentType === "FINANCE" ? sale.financeAmount : 0) - unpaidExtra))
+  return round2(Math.max(0, sale.totalAmount + sale.partsTotal - (sale.paymentType === "FINANCE" ? sale.financeAmount : 0) - unpaidExtra))
 }
 
 /** What the confirmation dialog shows: the blockers (exactly what stops it) and what will be undone. */
@@ -191,6 +195,7 @@ export async function getSaleCancelPreview(saleId: string): Promise<{ success: t
       "The seller's staff commission for this sale is voided.",
       "The finance / insurance / RMV commission settlements for this sale are voided.",
     ]
+    if (sale.partsTotal > 0) effects.push(`The spare parts & accessories on this invoice (${money(sale.partsTotal)}) go back into stock at the branch they were sold from (movement "Sale cancelled").`)
     if (sale.financeDetail) effects.push("The finance receivable is cancelled and leaves Pending receivables and the dashboard.")
     if (sale.dmtRegistration) effects.push("The DMT / RMV record is cancelled and leaves Pending DMT.")
     if (sale.paymentType === "FINANCE") effects.push("Its Delivery Order record (if any) is cancelled.")
@@ -281,6 +286,9 @@ export async function cancelSale(input: CancelSaleInput): Promise<{ success: tru
           throw new Error(`The bike is ${sale.vehicle.status}, not Sold, so it cannot go back into stock. Check the bike's page first.`)
         }
 
+        // Parts & accessories sold on this invoice go back into the branch stock.
+        const returnedParts = await returnPartLines(tx, user, user.organizationId, { saleId: sale.id }, sale.invoiceNumber, data.reason)
+
         await voidStaffCommissionForSale(tx, sale.id, `Sale cancelled: ${data.reason}`)
 
         const settled = sale.commissionSettlements.filter((s) => s.status === SettlementStatus.SETTLED).map((s) => s.type)
@@ -308,6 +316,7 @@ export async function cancelSale(input: CancelSaleInput): Promise<{ success: tru
         const parts = [
           `Invoice ${sale.invoiceNumber} cancelled (${CANCEL_TYPE_LABELS[data.type as CancelType]}): ${data.reason}`,
           `bike ${sale.vehicle.vehicleModel.brand} ${sale.vehicle.vehicleModel.modelName} ${sale.vehicle.chassisNumber} back in stock`,
+          returnedParts.count > 0 ? `parts & accessories back in stock: ${returnedParts.summary}` : null,
           "staff commission voided",
           settled.length ? `commission already settled and now voided: ${settled.join(", ")}` : "commission settlements voided",
           sale.financeDetail ? "finance receivable cancelled" : null,
@@ -335,6 +344,8 @@ export async function cancelSale(input: CancelSaleInput): Promise<{ success: tru
       "/dashboard/sales/advances",
       `/dashboard/sales/${done.saleId}`,
       "/dashboard/grn/stock",
+      "/dashboard/parts/spare-parts/stock",
+      "/dashboard/parts/accessories/stock",
       "/dashboard/reports",
       "/dashboard/finance",
       "/dashboard/customers",
