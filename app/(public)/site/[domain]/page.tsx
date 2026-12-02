@@ -1,9 +1,7 @@
-import { prisma } from "@/lib/prisma"
-import { VehicleStatus } from "@prisma/client"
-import { DealershipNotFoundView } from "@/components/storefront/not-found-view"
-import { StockModelItem } from "@/components/storefront/stock-grid"
-import { ModernStorefrontView } from "@/components/storefront/modern-storefront-view"
-import { getPublicAtherModelName } from "@/lib/public-storefront"
+import type { Metadata } from "next"
+import { HeroCarousel } from "@/components/site/hero-carousel"
+import { CompareModels, FeatureSpotlight, ModelsGrid, QuickActions, Showrooms, WhyUs } from "@/components/site/sections"
+import { getSiteBase, getStorefront } from "@/lib/storefront-data"
 
 export const instant = false
 
@@ -11,140 +9,42 @@ interface PageProps {
   params: Promise<{ domain: string }>
 }
 
-export async function generateMetadata({ params }: PageProps) {
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { domain } = await params
-  const normalized = decodeURIComponent(domain).toLowerCase().trim()
-
-  const org = await prisma.organization.findFirst({
-    where: {
-      OR: [
-        { subdomain: { equals: normalized, mode: "insensitive" } },
-        { domain: { equals: normalized, mode: "insensitive" } },
-        { customDomain: { equals: normalized, mode: "insensitive" } },
-      ],
-    },
-    select: { businessName: true },
-  })
-
-  if (!org) {
-    return {
-      title: "Dealership Not Found | Ev Sale Pos",
-    }
-  }
-
+  const site = await getStorefront(domain)
+  if (!site || site.suspended) return { title: "Dealership not found", robots: { index: false } }
+  const title = `${site.businessName} | Electric bikes and scooters in Sri Lanka`
+  const description = site.tagline || `Explore electric bikes and scooters, prices and easy finance at ${site.businessName}. Book a test ride today.`
+  const image = site.heroSlides.find((s) => s.imageUrl)?.imageUrl || site.models.find((m) => m.imageUrl)?.imageUrl || site.logoUrl
   return {
-    title: `${org.businessName} | Electric Bikes & Scooters Sri Lanka`,
-    description: `Explore live in-stock electric bikes, prices in LKR, specs, and bank leasing at ${org.businessName}.`,
+    title,
+    description,
+    openGraph: { title, description, type: "website", siteName: site.businessName, ...(image ? { images: [{ url: image }] } : {}) },
+    twitter: { card: image ? "summary_large_image" : "summary", title, description },
   }
 }
 
-export default async function DealershipStorefrontPage({ params }: PageProps) {
+export default async function SiteHomePage({ params }: PageProps) {
   const { domain } = await params
-  const normalizedDomain = decodeURIComponent(domain).toLowerCase().trim()
-
-  // 1. Fetch Organization matching domain or subdomain
-  const organization = await prisma.organization.findFirst({
-    where: {
-      OR: [
-        { subdomain: { equals: normalizedDomain, mode: "insensitive" } },
-        { domain: { equals: normalizedDomain, mode: "insensitive" } },
-        { customDomain: { equals: normalizedDomain, mode: "insensitive" } },
-      ],
-    },
-    include: {
-      branches: true,
-      vehicleModels: {
-        include: {
-          vehicles: {
-            where: {
-              status: VehicleStatus.AVAILABLE,
-            },
-            include: {
-              branch: {
-                select: { name: true },
-              },
-            },
-          },
-        },
-        orderBy: {
-          defaultPrice: "asc",
-        },
-      },
-    },
-  })
-
-  // 2. Handle 404 Dealership Not Found
-  if (!organization) {
-    return <DealershipNotFoundView domain={normalizedDomain} />
-  }
-
-  // Handle Suspended Dealership
-  if (organization.subscriptionStatus === "Suspended") {
-    return (
-      <DealershipNotFoundView
-        domain={normalizedDomain}
-        isSuspended={true}
-        dealershipName={organization.businessName}
-      />
-    )
-  }
-
-  // 3. Process Available EV Stock
-  const stockModels: StockModelItem[] = organization.vehicleModels.flatMap((model) => {
-    const inStockVehicles = model.vehicles
-    const publicModelName = getPublicAtherModelName(model.brand, model.modelName)
-
-    if (!publicModelName || inStockVehicles.length === 0) {
-      return []
-    }
-
-    const availableColors = Array.from(
-      new Set(
-        inStockVehicles
-          .map((v) => v.color)
-          .filter((c): c is string => typeof c === "string" && c.trim().length > 0)
-      )
-    )
-
-    const branchCounts = new Map<string, number>()
-    for (const vehicle of inStockVehicles) {
-      const branchName = vehicle.branch?.name || "Main showroom"
-      branchCounts.set(branchName, (branchCounts.get(branchName) ?? 0) + 1)
-    }
-
-    return {
-      brand: "Ather",
-      modelName: publicModelName,
-      batteryCapacity: model.batteryCapacity,
-      range: model.range,
-      motorPower: model.motorPower,
-      rangePerCharge: model.rangePerCharge,
-      topSpeed: model.topSpeed,
-      chargingTime: model.chargingTime,
-      defaultPrice: model.defaultPrice,
-      minDownPayment: model.minDownPayment,
-      inStockCount: inStockVehicles.length,
-      availableColors,
-      stockByBranch: Array.from(branchCounts, ([branchName, count]) => ({
-        branchName,
-        count,
-      })),
-    }
-  })
+  const site = await getStorefront(domain)
+  if (!site || site.suspended) return null // the layout shows the "not found" screen
+  const base = await getSiteBase(domain)
 
   return (
-    <ModernStorefrontView
-      dealershipName={organization.businessName}
-      domain={organization.domain || normalizedDomain}
-      subdomain={organization.subdomain}
-      logoUrl={organization.logoUrl}
-      phone={organization.phone}
-      branches={organization.branches.map(({ name, location, contactNumber }) => ({
-        name,
-        location,
-        contactNumber,
-      }))}
-      stockModels={stockModels}
-    />
+    <>
+      <HeroCarousel
+        slides={site.heroSlides}
+        base={base}
+        intervalSeconds={site.heroIntervalSeconds}
+        fallbackHeadline={site.businessName}
+        fallbackSubline={site.tagline || "Electric bikes and scooters. Honest prices. Easy finance."}
+      />
+      <QuickActions base={base} />
+      <ModelsGrid models={site.models} base={base} emiTerm={site.emiTermMonths} />
+      <CompareModels models={site.models} />
+      <FeatureSpotlight spotlight={site.spotlight} base={base} />
+      <WhyUs points={site.whyUs} name={site.businessName} image={site.sectionImages.whyUs} />
+      <Showrooms showrooms={site.showrooms} fallbackPhone={site.phone} image={site.sectionImages.showroom} />
+    </>
   )
 }

@@ -4,12 +4,15 @@ const nextConfig: NextConfig = {
   /* config options here */
   images: {
     remotePatterns: [
+      // Photos uploaded to the public Supabase Storage bucket ("public-media").
       {
         protocol: "https",
-        hostname: "media.atherenergy.com",
-        pathname: "/**",
+        hostname: "*.supabase.co",
+        pathname: "/storage/v1/object/public/**",
       },
     ],
+    qualities: [75, 80],
+    formats: ["image/avif", "image/webp"],
   },
   allowedDevOrigins: [
     "localhost:3000",

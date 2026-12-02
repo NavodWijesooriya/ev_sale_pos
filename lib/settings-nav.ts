@@ -2,6 +2,7 @@ import {
   Bike,
   Building2,
   Gift,
+  Globe,
   Handshake,
   PackageSearch,
   Percent,
@@ -38,6 +39,7 @@ export type SettingsKey =
   | "branches"
   | "vehicle-models"
   | "appearance"
+  | "website"
   | "audit-logs"
 
 export interface SettingsItem {
@@ -162,6 +164,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         icon: Palette,
         description: "Logo, hero banner and colours of your public showroom.",
         canAccess: (user) => user.role === "OrgAdmin" || user.role === "SuperAdmin",
+      },
+      {
+        key: "website",
+        title: "Website",
+        href: "/dashboard/settings/website",
+        icon: Globe,
+        description: "Hero slides, models, showrooms, monthly payment estimate and links shown on your public website.",
+        canAccess: ownerOnly,
       },
     ],
   },
