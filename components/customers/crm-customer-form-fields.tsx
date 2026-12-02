@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label"
 
 const leadSources = ["Hotline", "Social Media", "Dealer BTL (Promotion)", "Website"]
 const socialMediaPlatforms = ["Facebook", "TikTok", "Instagram"]
-const websiteSources = ["Jayakodi Groups", "Ather Energy", "Evolution Auto"]
+const websiteSources = ["Jayakodi Groups", "Ather Energy", "Evolution Auto", "Storefront"]
 
 const callNotes = [
   { name: "firstCallNote", label: "First Call" },

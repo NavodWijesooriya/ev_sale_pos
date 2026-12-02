@@ -90,6 +90,29 @@ model Organization {
   supplierBikePayables       SupplierBikePayable[]
   supplierBikePayments       SupplierBikePayment[]
   supplierBikeCheques        SupplierBikeCheque[]
+  storefrontSettings         StorefrontSettings?
+}
+
+/// What the dealership's public website shows (hero slides, "why us", accent colour ...). One row per dealership.
+/// heroSlides / spotlight / whyUs / socialLinks are JSON validated by lib/storefront-content.ts on every write and read.
+model StorefrontSettings {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  accentColor    String       @default("#0f766e")
+  tagline        String?
+  heroSlides     Json         @default("[]")
+  spotlight      Json?
+  whyUs          Json         @default("[]")
+  socialLinks    Json         @default("{}")
+  /// Banner images of the "why us" and "showrooms" sections ({ whyUs: {url, alt}, showroom: {url, alt} }).
+  sectionImages  Json?
+  /// Seconds each hero slide stays before the next one fades in.
+  heroIntervalSeconds Int     @default(4)
+  /// Yearly interest rate (%) and term used for the "From Rs. X/month" estimate.
+  emiRatePercent Float        @default(12)
+  emiTermMonths  Int          @default(48)
+  updatedAt      DateTime     @updatedAt
 }
 
 // Owner-configured commission rules. Finance rates live on FinanceCompany.defaultCommissionRate.
@@ -216,6 +239,11 @@ model Branch {
   name           String
   location       String?
   contactNumber  String?
+  // Public website
+  openingHours   String?
+  whatsappNumber String?
+  mapUrl         String?
+  showOnWebsite  Boolean      @default(true)
   createdAt      DateTime     @default(now())
 
   users            User[]
@@ -270,6 +298,12 @@ model VehicleModel {
   chargingTime    String? // e.g., "4-6 Hours"
   defaultPrice    Float
   minDownPayment  Float?
+  // Public website
+  tagline         String?
+  description     String?      @db.Text
+  colors          String[]     @default([])
+  galleryUrls     String[]     @default([])
+  showOnWebsite   Boolean      @default(false)
 
   vehicles        Vehicle[]
   advancePayments AdvancePayment[]
@@ -538,6 +572,7 @@ model Customer {
   secondCallNote      String?          @db.Text
   thirdCallNote       String?          @db.Text
   fourthCallNote      String?          @db.Text
+  createdAt           DateTime         @default(now())
 
   sales                    Sale[]
   advancePayments          AdvancePayment[]

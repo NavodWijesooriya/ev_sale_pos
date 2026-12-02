@@ -1,0 +1,6 @@
+Target not found in C:\Users\HP\Documents\Projects\ev_sale_pos\node_modules\html2canvas\dist\html2canvas.js
+Target not found in C:\Users\HP\Documents\Projects\ev_sale_pos\node_modules\html2canvas\dist\html2canvas.esm.js
+Target not found in C:\Users\HP\Documents\Projects\ev_sale_pos\node_modules\html2canvas\dist\html2canvas.js
+Target not found in C:\Users\HP\Documents\Projects\ev_sale_pos\node_modules\html2canvas\dist\html2canvas.esm.js
+Target not found in C:\Users\HP\Documents\Projects\ev_sale_pos\node_modules\html2canvas\dist\html2canvas.js
+Target not found in C:\Users\HP\Documents\Projects\ev_sale_pos\node_modules\html2canvas\dist\html2canvas.esm.js

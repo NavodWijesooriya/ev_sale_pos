@@ -94,7 +94,7 @@ export async function middleware(req: NextRequest) {
 
     // Only this dealership's own showroom may be shown on its domain.
     const ownSlugs = [lookup.subdomain, hostInfo.base].filter((slug): slug is string => Boolean(slug));
-    const siteMatch = /^\/site\/([^/]+)\/?$/.exec(pathname);
+    const siteMatch = /^\/site\/([^/]+)(?:\/models\/[A-Za-z0-9_-]+)?\/?$/.exec(pathname);
     if (pathname.startsWith('/site/') || pathname === '/site') {
       const slug = siteMatch ? decodeURIComponent(siteMatch[1]).toLowerCase() : '';
       return ownSlugs.includes(slug) ? NextResponse.next() : notFound();
@@ -103,6 +103,11 @@ export async function middleware(req: NextRequest) {
     if (hostInfo.role === 'showroom') {
       if (pathname === '/') {
         url.pathname = `/site/${encodeURIComponent(lookup.subdomain ?? hostInfo.base)}`;
+        return NextResponse.rewrite(url);
+      }
+      // A model page of the showroom: /models/<id>
+      if (/^\/models\/[A-Za-z0-9_-]+\/?$/.test(pathname)) {
+        url.pathname = `/site/${encodeURIComponent(lookup.subdomain ?? hostInfo.base)}${pathname.replace(/\/$/, '')}`;
         return NextResponse.rewrite(url);
       }
       // The dealership app lives on pos.<domain>.
