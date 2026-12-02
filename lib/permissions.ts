@@ -33,6 +33,16 @@ export const PERMISSION_DEFINITIONS = {
     label: "Transfer stock",
     description: "Move bikes between branches.",
   },
+  MANAGE_PARTS_CATALOGUE: {
+    group: "GRN & Inventory",
+    label: "Manage parts catalogue",
+    description: "Add and edit spare part and accessory items, categories and outside vendors.",
+  },
+  MANAGE_PARTS_STOCK: {
+    group: "GRN & Inventory",
+    label: "Manage parts stock",
+    description: "Receive spare parts and accessories with a GRN, edit or void GRNs, adjust stock and transfer it between branches.",
+  },
   VIEW_INVENTORY_COST: {
     group: "GRN & Inventory",
     label: "View inventory cost",
@@ -165,6 +175,8 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, Permission[]> = {
   BranchManager: [
     "CREATE_GRN",
     "TRANSFER_STOCK",
+    "MANAGE_PARTS_CATALOGUE",
+    "MANAGE_PARTS_STOCK",
     "VIEW_INVENTORY_COST",
     "CREATE_SALE",
     "APPROVE_DISCOUNTS",

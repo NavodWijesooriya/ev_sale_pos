@@ -7,6 +7,7 @@ import { hasPermission } from "@/lib/permissions"
 import { ServiceType, UserRole, VehicleStatus } from "@prisma/client"
 import type { Prisma } from "@prisma/client"
 import { activeSale } from "@/lib/sale-status"
+import { changeStock, lockItems } from "@/lib/parts-stock-server"
 
 type ServiceRecordWithParts = Prisma.ServiceRecordGetPayload<{
   include: { serviceJob: { include: { parts: true } } }
@@ -35,7 +36,7 @@ async function requireServiceAccess() {
       organizationId: auth.organizationId,
       isActive: true,
     },
-    select: { role: true, branchId: true, permissions: true },
+    select: { name: true, role: true, branchId: true, permissions: true },
   })
   if (!user || !hasPermission(user, "MANAGE_WARRANTY_SERVICE")) {
     throw new Error("You do not have permission to manage warranty and service.")
@@ -45,7 +46,7 @@ async function requireServiceAccess() {
   }
   return {
     organizationId: auth.organizationId,
-    user: { id: auth.userId, role: user.role, branchId: user.branchId },
+    user: { id: auth.userId, name: user.name, role: user.role, branchId: user.branchId },
   }
 }
 
@@ -67,6 +68,7 @@ async function restoreCompletedServiceResources(
   tx: Prisma.TransactionClient,
   organizationId: string,
   record: ServiceRecordWithParts,
+  actor: { id: string; name: string },
 ) {
   if (record.serviceType === ServiceType.Free) {
     const restored = await tx.vehicle.updateMany({
@@ -82,14 +84,20 @@ async function restoreCompletedServiceResources(
     }
   }
 
-  for (const part of record.serviceJob?.parts ?? []) {
-    const restored = await tx.sparePart.updateMany({
-      where: { id: part.sparePartId, organizationId },
-      data: { stockQuantity: { increment: part.quantity } },
+  const returned = [...(record.serviceJob?.parts ?? [])].sort((a, b) => a.sparePartId.localeCompare(b.sparePartId))
+  await lockItems(tx, organizationId, returned.map((p) => p.sparePartId))
+  for (const part of returned) {
+    await changeStock(tx, {
+      organizationId,
+      itemId: part.sparePartId,
+      branchId: record.branchId,
+      delta: part.quantity,
+      type: "SERVICE_RETURN",
+      refType: "ServiceRecord",
+      refId: record.id,
+      reason: "Service job voided or deleted",
+      actor: { id: actor.id, name: actor.name },
     })
-    if (restored.count !== 1) {
-      throw new Error("Unable to restore spare-part stock for the service job.")
-    }
   }
 }
 
@@ -145,7 +153,7 @@ export async function getServiceInitialData() {
       }),
 
       prisma.sparePart.findMany({
-        where: { organizationId, stockQuantity: { gt: 0 } },
+        where: { organizationId, isActive: true, stockQuantity: { gt: 0 } },
         select: { id: true, name: true, sku: true, price: true, stockQuantity: true },
         orderBy: { name: "asc" },
       }),
@@ -483,8 +491,8 @@ export async function completeServiceJob(input: CreateServiceRecordInput) {
       const partIds = [...selectedParts.keys()]
       const spareParts = partIds.length
         ? await tx.sparePart.findMany({
-            where: { organizationId, id: { in: partIds } },
-            select: { id: true, name: true, price: true, stockQuantity: true },
+            where: { organizationId, id: { in: partIds }, isActive: true },
+            select: { id: true, name: true, price: true, stockQuantity: true, avgCost: true },
             orderBy: { id: "asc" },
           })
         : []
@@ -497,20 +505,8 @@ export async function completeServiceJob(input: CreateServiceRecordInput) {
       }, 0)
       const totalCost = laborCost + partCost
 
-      for (const part of spareParts) {
-        const quantity = selectedParts.get(part.id)!
-        const updated = await tx.sparePart.updateMany({
-          where: {
-            id: part.id,
-            organizationId,
-            stockQuantity: { gte: quantity },
-          },
-          data: { stockQuantity: { decrement: quantity } },
-        })
-        if (updated.count !== 1) {
-          throw new Error(`Insufficient stock for "${part.name}". Refresh inventory and try again.`)
-        }
-      }
+      // Parts come out of the servicing branch's stock (locked, never below zero) and are logged in the stock ledger.
+      await lockItems(tx, organizationId, partIds)
 
       const serviceRecord = await tx.serviceRecord.create({
         data: {
@@ -529,6 +525,21 @@ export async function completeServiceJob(input: CreateServiceRecordInput) {
           status: "COMPLETED",
         },
       })
+
+      for (const part of spareParts) {
+        await changeStock(tx, {
+          organizationId,
+          itemId: part.id,
+          branchId: input.branchId,
+          delta: -selectedParts.get(part.id)!,
+          type: "SERVICE_USE",
+          unitCost: part.avgCost,
+          refType: "ServiceRecord",
+          refId: serviceRecord.id,
+          reason: "Used on a service job",
+          actor: { id: user.id, name: user.name },
+        })
+      }
 
       await tx.serviceJob.create({
         data: {
@@ -601,7 +612,7 @@ export async function voidServiceJob(serviceRecordId: string) {
         throw new Error("This service job has already been updated.")
       }
 
-      await restoreCompletedServiceResources(tx, organizationId, record)
+      await restoreCompletedServiceResources(tx, organizationId, record, user)
       if (record.serviceJob) {
         await tx.serviceJob.update({
           where: { id: record.serviceJob.id },
@@ -642,7 +653,7 @@ export async function deleteServiceJob(serviceRecordId: string) {
         if (updated.count !== 1) {
           throw new Error("This service job has already been updated.")
         }
-        await restoreCompletedServiceResources(tx, organizationId, record)
+        await restoreCompletedServiceResources(tx, organizationId, record, user)
       } else if (record.status !== "VOIDED") {
         throw new Error("Only completed or voided service jobs can be deleted.")
       }

@@ -3,7 +3,7 @@
 import * as React from "react"
 import { toast } from "sonner"
 import { Download, Printer } from "lucide-react"
-import { getSupplierLedger, type LedgerEntry, type SupplierLedger } from "@/app/actions/supplier-ledger"
+import { getSupplierLedger, type LedgerEntry, type LedgerScope, type SupplierLedger } from "@/app/actions/supplier-ledger"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -30,6 +30,7 @@ export function SupplierLedgerView({ initial, suppliers }: { initial: SupplierLe
   const [supplierId, setSupplierId] = React.useState(initial.supplier.id)
   const [from, setFrom] = React.useState(initial.from ?? "")
   const [to, setTo] = React.useState(initial.to ?? "")
+  const [scope, setScope] = React.useState<LedgerScope>(initial.scope ?? "ALL")
   const [loading, setLoading] = React.useState(false)
   const first = React.useRef(true)
 
@@ -40,14 +41,14 @@ export function SupplierLedgerView({ initial, suppliers }: { initial: SupplierLe
     }
     let cancelled = false
     setLoading(true)
-    getSupplierLedger({ supplierId, from: from || undefined, to: to || undefined })
+    getSupplierLedger({ supplierId, from: from || undefined, to: to || undefined, scope })
       .then((next) => !cancelled && setLedger(next))
       .catch((error) => toast.error(error instanceof Error ? error.message : "Could not load the ledger."))
       .finally(() => !cancelled && setLoading(false))
     return () => {
       cancelled = true
     }
-  }, [supplierId, from, to])
+  }, [supplierId, from, to, scope])
 
   function exportCsv() {
     downloadCsv(`supplier_ledger_${ledger.supplier.name.replace(/\W+/g, "_")}.csv`, [
@@ -72,6 +73,15 @@ export function SupplierLedgerView({ initial, suppliers }: { initial: SupplierLe
             </select>
           </div>
         )}
+        <div className="space-y-1">
+          <Label htmlFor="led-scope" className="text-xs">Show</Label>
+          <select id="led-scope" className={`${nativeSelectClass} w-44`} value={scope} onChange={(e) => setScope(e.target.value as LedgerScope)}>
+            <option value="ALL">All</option>
+            <option value="BIKES">Bikes</option>
+            <option value="SPARE_PART">Spare parts</option>
+            <option value="ACCESSORY">Accessories</option>
+          </select>
+        </div>
         <div className="space-y-1">
           <Label htmlFor="led-from" className="text-xs">From</Label>
           <Input id="led-from" type="date" className="w-44" value={from} onChange={(e) => setFrom(e.target.value)} />

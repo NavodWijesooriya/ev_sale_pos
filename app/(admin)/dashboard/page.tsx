@@ -4,6 +4,7 @@ import { VehicleStatus } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { branchFilter, hasPermission, isOwner } from "@/lib/permissions"
 import { getSupplierCommissionPending } from "@/app/actions/supplier-commission"
+import { getPartsLowStockSummary } from "@/app/actions/parts-stock"
 import { EPSILON, isFinanceSale } from "@/lib/finance-receivables"
 import { createClient } from "@/lib/supabase/server"
 import { formatLKR } from "@/lib/currency"
@@ -12,6 +13,8 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
   Bike,
+  Cog,
+  PackageOpen,
   Coins,
   Building2,
   Clock,
@@ -150,6 +153,8 @@ export default async function DashboardPage() {
     : null
   // Supplier target commission still to receive: dealership income, owner only.
   const commissionPending = isOwner(dealershipUser) ? await getSupplierCommissionPending() : null
+  // Spare parts / accessories at or below their reorder level (null when the viewer manages no parts).
+  const partsLow = await getPartsLowStockSummary()
   const stats: Stat[] = [
     {
       title: "EV Bikes In Stock",
@@ -214,6 +219,28 @@ export default async function DashboardPage() {
             iconColor: "text-orange-500",
             bgColor: "bg-orange-500/10 border-orange-500/20",
             href: "/dashboard/suppliers/bike-payments",
+          },
+        ]
+      : []),
+    ...(partsLow
+      ? [
+          {
+            title: "Low stock: spare parts",
+            value: String(partsLow.spareParts.count),
+            change: partsLow.spareParts.count > 0 ? partsLow.spareParts.items.map((i) => `${i.name} (${i.quantity})`).join(", ") : "Every spare part is above its reorder level",
+            icon: Cog,
+            iconColor: "text-red-500",
+            bgColor: "bg-red-500/10 border-red-500/20",
+            href: "/dashboard/parts/spare-parts/stock",
+          },
+          {
+            title: "Low stock: accessories",
+            value: String(partsLow.accessories.count),
+            change: partsLow.accessories.count > 0 ? partsLow.accessories.items.map((i) => `${i.name} (${i.quantity})`).join(", ") : "Every accessory is above its reorder level",
+            icon: PackageOpen,
+            iconColor: "text-red-500",
+            bgColor: "bg-red-500/10 border-red-500/20",
+            href: "/dashboard/parts/accessories/stock",
           },
         ]
       : []),
