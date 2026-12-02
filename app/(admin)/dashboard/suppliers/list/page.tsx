@@ -35,8 +35,10 @@ export default async function SuppliersListPage() {
         grnCount: s._count.grns,
         kind: s.kind,
         creditDays: s.creditDays,
-        partsMarginRule: isOwner(session.user) ? s.partsMarginRule : null,
+        // The old "discount off list" rule is no longer offered: show it as the default.
+        partsMarginRule: isOwner(session.user) && s.partsMarginRule !== "DISCOUNT_OFF_LIST" ? s.partsMarginRule : null,
         partsMarginPercent: isOwner(session.user) ? s.partsMarginPercent : null,
+        partsCommissionBasis: isOwner(session.user) ? s.partsCommissionBasis : null,
       }))}
     />
   )

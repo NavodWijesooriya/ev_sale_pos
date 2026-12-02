@@ -238,8 +238,10 @@ export interface CreateSupplierInput {
   /** Credit days for parts GRNs; null = the dealership default. */
   creditDays?: number | null
   /** Owner only. null = the dealership default. */
-  partsMarginRule?: "DISCOUNT_OFF_LIST" | "MARKUP_ON_COST" | null
+  partsMarginRule?: "SUPPLIER_COMMISSION" | "MARKUP_ON_COST" | null
   partsMarginPercent?: number | null
+  /** Owner only. null = the dealership default. */
+  partsCommissionBasis?: "SOLD" | "PURCHASED" | null
 }
 
 export interface UpdateSupplierInput extends CreateSupplierInput {
@@ -272,6 +274,7 @@ function getSupplierData(input: CreateSupplierInput, isOwner: boolean) {
     // Margin is owner-only: anyone else leaves it as it is.
     ...(isOwner && input.partsMarginRule !== undefined ? { partsMarginRule: input.partsMarginRule } : {}),
     ...(isOwner && input.partsMarginPercent !== undefined ? { partsMarginPercent: input.partsMarginPercent } : {}),
+    ...(isOwner && input.partsCommissionBasis !== undefined ? { partsCommissionBasis: input.partsCommissionBasis } : {}),
   }
 }
 

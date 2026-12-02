@@ -26,6 +26,8 @@ import { branchFilter, hasPermission } from "@/lib/permissions"
 import { buildRmvInfo } from "@/lib/rmv-info"
 import { activeSale } from "@/lib/sale-status"
 import { redactForUser } from "@/lib/redact"
+import { commitPartLines, planPartLines } from "@/lib/parts-sale-server"
+import type { AuthorizedUser } from "@/lib/authorize"
 import { bikeSalePrice } from "@/lib/sale-price"
 import {
   createNewSaleSchema,
@@ -115,6 +117,11 @@ export async function createNewSale(
     const { organizationId, userId, user } = await requireAuthOrg()
     const actor = { id: user.id, name: user.name, organizationId, branchId: user.branchId }
     const commissionsAllowed = canManageCommissions(user.role)
+    // Finance companies finance the bike only. A request that still asks for parts on the finance amount (an old or
+    // hand-made client) is refused outright, not quietly ignored.
+    if ((input as Record<string, unknown>).partsInFinance) {
+      return { success: false, error: "Parts and accessories cannot be added to the finance amount. The customer pays for them at the POS." }
+    }
     const parsedInput = createNewSaleSchema.safeParse(input)
     if (!parsedInput.success) {
       return {
@@ -249,12 +256,20 @@ export async function createNewSale(
       const warrantyCharge =
         data.warrantyOption === saleWarrantyOptions[1] ? extendedWarrantyPrice : 0
       const isFinance = data.paymentType === "FINANCE" || Boolean(financeCompanyId)
+      // Spare parts & accessories on the same invoice: stock is checked and locked at the bike's branch, inside this
+      // transaction. Finance companies finance the bike only: the customer always pays for parts at the POS.
+      const partsPlan = await planPartLines(tx, user as AuthorizedUser, organizationId, vehicle.branchId, data.partLines ?? [])
       // Customer-paid charges are decided here from the owner's settings (never taken from the client) and saved
       // on the sale, so a later settings change does not touch this sale. They are not part of the commission basis
       // or of the finance amount: the finance loan (and the receivable) cover the bike price only.
       const rmvCharge = rmvChargeFor(chargeSettings, isFinance)
       const thirdPartyInsurance = data.thirdPartyInsurance ? chargeSettings.thirdPartyInsurance : 0
       const financeAmt = isFinance ? (data.financeAmount ?? 0) : 0
+      // The finance amount covers the bike only (bike price + extended warranty). A larger figure would be pushing
+      // parts, RMV / insurance charges or other customer-paid items onto the finance company, so it is rejected.
+      if (financeAmt > subtotal + warrantyCharge + 0.5) {
+        throw new Error("The finance amount cannot be more than the bike amount. Parts, accessories and other charges are paid by the customer.")
+      }
       const downPmt = isFinance ? (data.downPayment ?? 0) : 0
       const financeCommissionApplies = isFinance && commissionsAllowed
       const commBasis = financeCommissionApplies ? (data.commissionBasis ?? "FINANCE_AMOUNT") : "FINANCE_AMOUNT"
@@ -301,6 +316,7 @@ export async function createNewSale(
           paymentMethod: isFinance ? (data.paymentMethod === "Cash" ? "Leasing" : data.paymentMethod) : data.paymentMethod,
           paymentType: isFinance ? "FINANCE" : "CASH",
           financeAmount: financeAmt,
+          partsTotal: partsPlan.total,
           downPayment: downPmt,
           commissionBasis: commBasis,
           commissionRate: commRate,
@@ -357,12 +373,16 @@ export async function createNewSale(
         select: { id: true, invoiceNumber: true },
       })
 
+      if (partsPlan.lines.length > 0) {
+        await commitPartLines(tx, user as AuthorizedUser, organizationId, partsPlan, { saleId: sale.id, invoiceNumber: sale.invoiceNumber })
+      }
+
       await recordAudit(tx, actor, {
         action: "SALE_CREATED",
         entityType: "Sale",
         entityId: sale.id,
         branchId: vehicle.branchId,
-        description: `Invoice ${sale.invoiceNumber}: ${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName} (${vehicle.chassisNumber}), ${isFinance ? "finance" : "cash"} sale (RMV ${rmvCharge}, third-party insurance ${thirdPartyInsurance})`,
+        description: `Invoice ${sale.invoiceNumber}: ${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName} (${vehicle.chassisNumber}), ${isFinance ? "finance" : "cash"} sale (RMV ${rmvCharge}, third-party insurance ${thirdPartyInsurance})${partsPlan.lines.length > 0 ? `; parts & accessories ${partsPlan.lines.map((l) => `${l.quantity} x ${l.sku}`).join(", ")} (Rs. ${partsPlan.total})` : ""}`,
       })
 
       // What the seller earns on this sale (staff commission), frozen with the rates in force today.
@@ -391,6 +411,11 @@ export async function createNewSale(
     revalidatePath("/dashboard/customers")
     revalidatePath("/dashboard/customers/sales")
     revalidatePath("/dashboard/sales/advances")
+    if (data.partLines?.length) {
+      revalidatePath("/dashboard/parts/spare-parts/stock")
+      revalidatePath("/dashboard/parts/accessories/stock")
+      revalidatePath("/dashboard/reports")
+    }
 
     return { success: true, ...result }
   } catch (error) {

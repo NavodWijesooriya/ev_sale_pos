@@ -492,7 +492,7 @@ export async function completeServiceJob(input: CreateServiceRecordInput) {
       const spareParts = partIds.length
         ? await tx.sparePart.findMany({
             where: { organizationId, id: { in: partIds }, isActive: true },
-            select: { id: true, name: true, price: true, stockQuantity: true, avgCost: true },
+            select: { id: true, name: true, sku: true, price: true, stockQuantity: true, avgCost: true },
             orderBy: { id: "asc" },
           })
         : []
@@ -556,6 +556,10 @@ export async function completeServiceJob(input: CreateServiceRecordInput) {
                 quantity,
                 unitPrice: part.price,
                 totalPrice: part.price * quantity,
+                // What the item cost and was called on this job (reports and the job card never change later).
+                unitCost: part.avgCost,
+                itemName: part.name,
+                sku: part.sku,
               }
             }),
           },
