@@ -65,8 +65,6 @@ export const createNewSaleSchema = z.object({
   tinNumber: optionalTinSchema,
   // Spare parts & accessories sold on the same invoice (the server re-reads every item and price rule).
   partLines: partLinesSchema.optional(),
-  // Finance sale only: put the parts on the finance loan too (default: the customer pays for them).
-  partsInFinance: z.boolean().optional(),
 })
 
 export type CreateNewSaleInput = z.infer<typeof createNewSaleSchema>

@@ -140,7 +140,6 @@ async function loadSaleForCancel(client: Client, organizationId: string, saleId:
       status: true,
       totalAmount: true,
       partsTotal: true,
-      partsFinanced: true,
       paymentType: true,
       financeAmount: true,
       additionalDownPaymentDue: true,

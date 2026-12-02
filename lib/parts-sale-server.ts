@@ -102,7 +102,6 @@ export async function commitPartLines(
   organizationId: string,
   plan: PartLinesPlan,
   ref: { saleId: string; invoiceNumber: string } | { partsSaleId: string; invoiceNumber: string },
-  options: { financed?: boolean } = {},
 ) {
   const refType = "saleId" in ref ? "Sale" : "PartsSale"
   const refId = "saleId" in ref ? ref.saleId : ref.partsSaleId
@@ -137,7 +136,6 @@ export async function commitPartLines(
       unitPrice: line.unitPrice,
       discount: line.discount,
       lineTotal: line.lineTotal,
-      financed: options.financed ?? false,
     })),
   })
 }

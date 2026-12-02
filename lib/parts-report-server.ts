@@ -121,10 +121,10 @@ export async function summarizePartsSales(
     }),
     client.sale.aggregate({
       where: { organizationId, status: { not: CANCELLED_SALE_STATUS }, saleDate: { gte: range.start, lte: range.end }, partsTotal: { gt: 0 }, ...(options.branchId ? { branchId: options.branchId } : {}) },
-      _sum: { partsTotal: true, partsFinanced: true },
+      _sum: { partsTotal: true },
     }),
   ])
-  const collected = (partsOnly._sum.totalAmount ?? 0) + (bikeSales._sum.partsTotal ?? 0) - (bikeSales._sum.partsFinanced ?? 0)
+  const collected = (partsOnly._sum.totalAmount ?? 0) + (bikeSales._sum.partsTotal ?? 0)
   return {
     total: round2(sparePartsTotal + accessoriesTotal),
     sparePartsTotal: round2(sparePartsTotal),

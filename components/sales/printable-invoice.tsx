@@ -40,7 +40,6 @@ export interface InvoiceSaleData {
   partLines?: PartInvoiceLine[]
   partsTotal?: number | null
   /** The part of partsTotal the finance company pays (already inside financeAmount). */
-  partsFinanced?: number | null
   /** Offices of the finance / insurance company chosen on the sale (names as saved). */
   financeOfficeName?: string | null
   insuranceOfficeName?: string | null
@@ -169,8 +168,8 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
   // Spare parts & accessories: sold on this invoice but never part of the bike price. A plain bike invoice has none, and
   // then every figure below is exactly as before.
   const partsTotal = sale.partLines && sale.partLines.length > 0 ? (sale.partsTotal ?? 0) : 0
-  const partsFinanced = Math.min(partsTotal, sale.partsFinanced ?? 0)
-  const partsPaidByCustomer = partsTotal - partsFinanced
+  // Finance companies finance the bike only: the customer always pays for the parts.
+  const partsPaidByCustomer = partsTotal
   const grandTotal = vehicleTotalPrice + chargesTotal + partsTotal
   const saleTotalWithParts = sale.totalAmount + partsTotal
   const financeAmount = sale.financeAmount || sale.financeDetail?.totalFinanceAmount || 0
@@ -195,7 +194,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
       : 0
   const paidAmount = isFinance ? downPaymentPaid : Math.min(saleTotalWithParts, recordedPaidAmount)
   const balanceDue = isFinance
-    ? Math.max(0, vehicleTotalPrice + partsFinanced - downPaymentPaid - financeAmount)
+    ? Math.max(0, vehicleTotalPrice - downPaymentPaid - financeAmount)
     : Math.max(0, saleTotalWithParts - paidAmount)
 
   const handlePrint = () => {
@@ -1227,7 +1226,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                       color: "#2563eb",
                     }}
                   >
-                    <span>Finance Amount (Loan){partsFinanced > 0 ? " incl. parts" : ""}</span>
+                    <span>Finance Amount (Loan, bike only)</span>
                     <strong>− {formatLKR(financeAmount)}</strong>
                   </div>
                   <div

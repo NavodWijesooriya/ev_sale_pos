@@ -210,9 +210,8 @@ export function NewSaleForm({
     tinNumber?: string | null
   } | null>(null)
   const [isLoadingAdvance, setIsLoadingAdvance] = React.useState(false)
-  // Spare parts & accessories sold on this invoice. They are paid by the customer unless "include in finance" is ticked.
+  // Spare parts & accessories sold on this invoice. Always paid by the customer: finance covers the bike only.
   const [partDrafts, setPartDrafts] = React.useState<PartDraft[]>([])
-  const [partsInFinance, setPartsInFinance] = React.useState(false)
   const advanceRequestId = React.useRef(0)
   const form = useForm<CreateNewSaleInput>({
     resolver: zodResolver(createNewSaleSchema),
@@ -246,12 +245,12 @@ export function NewSaleForm({
   const thirdPartyAmount = thirdPartyChecked ? saleCharges.thirdPartyInsurance : 0
   const chargesTotal = rmvCharge + thirdPartyAmount
   const partsTotal = draftsTotal(partDrafts)
-  const partsOnFinance = paymentType === "FINANCE" && partsInFinance ? partsTotal : 0
-  const partsPaidByCustomer = partsTotal - partsOnFinance
   const grandTotal = totalVehiclePrice + chargesTotal + partsTotal
   const advanceDeduction =
     pendingAdvance && advancePaymentId === pendingAdvance.id ? pendingAdvance.amount : 0
   const finalTotal = Math.max(0, grandTotal - advanceDeduction)
+  // Finance sale: the finance company pays the bike amount only; the customer pays everything else at the POS.
+  const customerPaysNow = Math.max(0, downPayment + chargesTotal + partsTotal - advanceDeduction)
 
   // Auto-balance logic for Finance Sales
   const handleDownPaymentChange = (value: number) => {
@@ -479,7 +478,6 @@ export function NewSaleForm({
       const result = await createNewSale({
         ...finalValues,
         partLines: partDrafts.length > 0 ? draftsToInput(partDrafts) : undefined,
-        partsInFinance: values.paymentType === "FINANCE" && partsInFinance,
       })
       if (!result.success) {
         toast.error(result.error)
@@ -489,7 +487,6 @@ export function NewSaleForm({
       toast.success(`Sale completed. Invoice ${result.invoiceNumber} is ready.`)
       form.reset(defaultValues)
       setPartDrafts([])
-      setPartsInFinance(false)
       setPendingAdvance(null)
       setCustomerQuery("")
       setVehicleQuery("")
@@ -894,31 +891,11 @@ export function NewSaleForm({
                     <span className="text-muted-foreground">Parts &amp; accessories total</span>
                     <span className="font-semibold tabular-nums">{formatLKR(partsTotal)}</span>
                   </div>
-                  {paymentType === "FINANCE" ? (
-                    <>
-                      <div className="flex items-center gap-2.5">
-                        <Checkbox id="sale-parts-in-finance" checked={partsInFinance} onCheckedChange={(checked) => setPartsInFinance(Boolean(checked))} />
-                        <Label htmlFor="sale-parts-in-finance" className="cursor-pointer text-sm font-normal">
-                          Include these items in the finance amount
-                        </Label>
-                      </div>
-                      <div className="grid gap-1 text-xs sm:grid-cols-2">
-                        <div className="flex justify-between rounded-md bg-emerald-500/10 px-2 py-1.5 text-emerald-700 dark:text-emerald-400">
-                          <span>Customer pays now</span>
-                          <strong className="tabular-nums">{formatLKR(partsPaidByCustomer)}</strong>
-                        </div>
-                        <div className="flex justify-between rounded-md bg-blue-500/10 px-2 py-1.5 text-blue-700 dark:text-blue-400">
-                          <span>Finance company pays</span>
-                          <strong className="tabular-nums">{formatLKR(partsOnFinance)}</strong>
-                        </div>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        By default the customer pays for the parts themselves; the finance loan covers the bike only.
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">Paid by the customer with the rest of this sale.</p>
-                  )}
+                  <p className="text-xs text-muted-foreground">
+                    {paymentType === "FINANCE"
+                      ? "Paid by the customer at the POS. The finance company pays for the bike only."
+                      : "Paid by the customer with the rest of this sale."}
+                  </p>
                 </div>
               )}
             </CardContent>
@@ -1194,7 +1171,7 @@ export function NewSaleForm({
                       Customer Advance Payment of <strong>{formatLKR(advanceDeduction)}</strong> will be applied towards this sale.
                     </div>
                     <div className="font-semibold">
-                      Net Cash Required at POS: {formatLKR(Math.max(0, downPayment - advanceDeduction))}
+                      Customer pays now: {formatLKR(customerPaysNow)}
                     </div>
                   </div>
                 )}
@@ -1576,16 +1553,10 @@ export function NewSaleForm({
                       <span>Grand total</span>
                       <span className="tabular-nums" data-testid="summary-grand-total">{formatLKR(grandTotal)}</span>
                     </div>
-                    <div className="flex items-center justify-between text-sm text-blue-600 dark:text-blue-400">
-                      <span>Finance Loan ({selectedFinanceCompany?.name || "Leasing"})</span>
-                      <span className="font-semibold tabular-nums">− {formatLKR(financeAmount + partsOnFinance)}</span>
+                    <div className="flex items-center justify-between text-sm text-blue-600 dark:text-blue-400" data-testid="summary-finance-pays">
+                      <span>Finance pays: bike amount ({selectedFinanceCompany?.name || "Leasing"})</span>
+                      <span className="font-semibold tabular-nums">− {formatLKR(financeAmount)}</span>
                     </div>
-                    {partsOnFinance > 0 && (
-                      <div className="flex items-center justify-between text-xs text-blue-600 dark:text-blue-400">
-                        <span>Includes parts on finance</span>
-                        <span className="tabular-nums">{formatLKR(partsOnFinance)}</span>
-                      </div>
-                    )}
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground font-medium">Customer Down Payment</span>
                       <span className="font-bold tabular-nums text-foreground">{formatLKR(downPayment)}</span>
@@ -1607,13 +1578,13 @@ export function NewSaleForm({
                     <Separator />
                     <div className="flex items-end justify-between gap-3">
                       <div>
-                        <span className="text-sm font-bold block text-foreground">Net Cash Due at POS</span>
-                        <span className="text-[11px] text-muted-foreground">
-                          {advanceDeduction > 0 ? "Down payment after advance" : "Upfront down payment"} + RMV / insurance charges{partsPaidByCustomer > 0 ? " + parts paid by the customer" : ""}
+                        <span className="text-sm font-bold block text-foreground">Customer pays now (Net Cash Due at POS)</span>
+                        <span className="text-[11px] text-muted-foreground" data-testid="summary-customer-pays-note">
+                          {advanceDeduction > 0 ? "Down payment after advance" : "Down payment"} + charges{partsTotal > 0 ? " + parts" : ""}
                         </span>
                       </div>
                       <span className="text-2xl font-black tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400">
-                        {formatLKR(Math.max(0, downPayment + chargesTotal + partsPaidByCustomer - advanceDeduction))}
+                        {formatLKR(customerPaysNow)}
                       </span>
                     </div>
                   </>

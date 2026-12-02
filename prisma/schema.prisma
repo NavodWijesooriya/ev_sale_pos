@@ -735,10 +735,8 @@ model Sale {
   partLines       PartSaleLine[]
 
   // Spare parts & accessories sold on this invoice (sum of the lines). totalAmount stays the bike side only; the
-  // invoice grand total is totalAmount + partsTotal. partsFinanced is the part of partsTotal the finance company pays
-  // (the cashier ticked "include in finance"): it is already inside financeAmount.
+  // invoice grand total is totalAmount + partsTotal. Parts are always paid by the customer (finance covers the bike only).
   partsTotal    Float @default(0)
-  partsFinanced Float @default(0)
 
   // Cancellation (void / customer return). The sale is never deleted: it stays with status CANCELLED.
   cancelledAt           DateTime?
@@ -2043,7 +2041,6 @@ model PartSaleLine {
   unitPrice      Float // price charged (can be below list: a discount)
   discount       Float        @default(0) // extra amount taken off the whole line
   lineTotal      Float // unitPrice x quantity - discount
-  financed       Boolean      @default(false) // paid by the finance company (bike sales only)
   createdAt      DateTime     @default(now())
 
   @@index([organizationId, createdAt])
