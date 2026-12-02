@@ -25,7 +25,7 @@ export const DOCUMENT_MIME_TYPES: Record<string, string> = { ...IMAGE_MIME_TYPES
 export type UploadKind = "public-image" | "do-scan"
 
 /** What a public image is for; becomes the <type> segment of the storage path. */
-export const PUBLIC_MEDIA_TYPES = ["vehicle-model", "branding"] as const
+export const PUBLIC_MEDIA_TYPES = ["vehicle-model", "branding", "part-item"] as const
 export type PublicMediaType = (typeof PUBLIC_MEDIA_TYPES)[number]
 
 export const DO_SCAN_TYPE = "delivery-order"

@@ -1,0 +1,270 @@
+"use client"
+
+import * as React from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { LoaderCircle, Plus, Trash2 } from "lucide-react"
+import { toast } from "sonner"
+import { createPartsGrn, type GrnFormData } from "@/app/actions/parts-grn"
+import { formatMoney, nativeSelectClass, todayISO } from "@/components/suppliers/shared"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { MARGIN_RULE_LABELS, PART_KINDS, addDaysKey, priceLine, round2, type PartKind } from "@/lib/parts"
+
+interface Line {
+  key: string
+  itemId: string
+  quantity: string
+  listPrice: string
+  unitCost: string
+}
+
+const newLine = (): Line => ({ key: crypto.randomUUID(), itemId: "", quantity: "1", listPrice: "", unitCost: "" })
+const num = (v: string) => (v.trim() === "" ? NaN : Number(v))
+
+export function PartsGrnForm({ kind, data }: { kind: PartKind; data: GrnFormData }) {
+  const router = useRouter()
+  const title = PART_KINDS[kind].title
+  const hasSuppliers = data.suppliers.length > 0
+  const [sourceType, setSourceType] = React.useState<"SUPPLIER" | "VENDOR">(hasSuppliers ? "SUPPLIER" : "VENDOR")
+  const [sourceId, setSourceId] = React.useState("")
+  const [branchId, setBranchId] = React.useState(data.defaultBranchId ?? "")
+  const [grnDate, setGrnDate] = React.useState(todayISO())
+  const [invoiceNo, setInvoiceNo] = React.useState("")
+  const [paymentMode, setPaymentMode] = React.useState<"CREDIT" | "PAID_NOW">(hasSuppliers ? "CREDIT" : "PAID_NOW")
+  const [paidMethod, setPaidMethod] = React.useState<"Cash" | "BankTransfer" | "CHEQUE">("Cash")
+  const [paidReference, setPaidReference] = React.useState("")
+  const [updatePrice, setUpdatePrice] = React.useState(hasSuppliers)
+  const [note, setNote] = React.useState("")
+  const [lines, setLines] = React.useState<Line[]>([newLine()])
+  const [busy, setBusy] = React.useState(false)
+
+  const supplier = sourceType === "SUPPLIER" ? data.suppliers.find((s) => s.id === sourceId) : undefined
+  const rule = supplier?.rule ?? null
+  const percent = supplier?.percent ?? null
+
+  function changeSourceType(next: "SUPPLIER" | "VENDOR") {
+    setSourceType(next)
+    setSourceId("")
+    setPaymentMode(next === "SUPPLIER" ? "CREDIT" : "PAID_NOW")
+    setUpdatePrice(next === "SUPPLIER")
+  }
+
+  const itemOf = (id: string) => data.items.find((i) => i.id === id)
+
+  function preview(line: Line) {
+    const item = itemOf(line.itemId)
+    if (!item) return null
+    const margin = rule && percent != null ? { rule, percent } : null
+    try {
+      if (rule === "DISCOUNT_OFF_LIST") {
+        const list = num(line.listPrice)
+        if (!(list > 0)) return null
+        if (margin) return priceLine({ margin, listPrice: list, currentPrice: item.price })
+        return { listPrice: list, unitCost: NaN, suggestedSelling: list }
+      }
+      const cost = num(line.unitCost)
+      if (!(cost >= 0)) return null
+      return priceLine({ margin: rule === "MARKUP_ON_COST" && margin ? margin : null, unitCost: cost, currentPrice: item.price })
+    } catch {
+      return null
+    }
+  }
+
+  const rows = lines.map((l) => ({ line: l, p: preview(l) }))
+  const total = round2(rows.reduce((sum, r) => sum + (r.p && Number.isFinite(r.p.unitCost) ? r.p.unitCost * (Number(r.line.quantity) || 0) : 0), 0))
+  const costKnown = rule !== "DISCOUNT_OFF_LIST" || percent != null
+  const dueDate = paymentMode === "CREDIT" && supplier ? addDaysKey(grnDate, supplier.creditDays) : null
+
+  function setLine(key: string, patch: Partial<Line>) {
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    try {
+      const result = await createPartsGrn({
+        kind,
+        sourceType,
+        sourceId,
+        branchId: branchId || undefined,
+        grnDate,
+        invoiceNo: invoiceNo || null,
+        paymentMode,
+        paidMethod: paymentMode === "PAID_NOW" ? paidMethod : undefined,
+        paidReference: paymentMode === "PAID_NOW" ? paidReference || null : null,
+        updateSellingPrice: updatePrice,
+        note: note || null,
+        lines: lines.map((l) => ({
+          itemId: l.itemId,
+          quantity: Number(l.quantity),
+          listPrice: rule === "DISCOUNT_OFF_LIST" ? num(l.listPrice) : l.listPrice.trim() === "" ? null : num(l.listPrice),
+          unitCost: rule === "DISCOUNT_OFF_LIST" ? null : num(l.unitCost),
+        })),
+      })
+      if (!result.success) {
+        toast.error(result.message)
+        return
+      }
+      toast.success(result.message)
+      router.push(`/dashboard/parts/${kind}/grn`)
+      router.refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{title}: new GRN</h1>
+          <p className="text-sm text-muted-foreground">Saving adds the quantities to the branch stock and updates each item&apos;s average cost.</p>
+        </div>
+        <Button variant="outline" type="button" onClick={() => router.push(`/dashboard/parts/${kind}/grn`)}>Back to GRNs</Button>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Source and payment</CardTitle>
+          <CardDescription>Bike suppliers are usually bought from on credit; outside vendors are usually paid on the spot.</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-2">
+            <Label htmlFor="g-type">Bought from</Label>
+            <select id="g-type" className={nativeSelectClass} value={sourceType} onChange={(e) => changeSourceType(e.target.value as "SUPPLIER" | "VENDOR")}>
+              <option value="SUPPLIER">Supplier</option>
+              <option value="VENDOR">Outside vendor</option>
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="g-source">{sourceType === "SUPPLIER" ? "Supplier" : "Vendor"}</Label>
+            <select id="g-source" className={nativeSelectClass} value={sourceId} onChange={(e) => setSourceId(e.target.value)} required>
+              <option value="">Select</option>
+              {(sourceType === "SUPPLIER" ? data.suppliers : data.vendors).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            {sourceType === "SUPPLIER" && !hasSuppliers && <p className="text-xs text-amber-600">No supplier sells parts yet. Set a supplier&apos;s type to Parts or Bikes + parts.</p>}
+            {sourceType === "VENDOR" && data.vendors.length === 0 && <p className="text-xs text-amber-600">Add the vendor in Supplier Management, Outside Vendors.</p>}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="g-branch">Branch</Label>
+            <select id="g-branch" className={nativeSelectClass} value={branchId} onChange={(e) => setBranchId(e.target.value)} required>
+              {data.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="g-date">Date</Label>
+            <Input id="g-date" type="date" value={grnDate} onChange={(e) => setGrnDate(e.target.value)} required />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="g-inv">{sourceType === "SUPPLIER" ? "Supplier" : "Vendor"} invoice no.</Label>
+            <Input id="g-inv" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} maxLength={60} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="g-mode">Payment</Label>
+            <select id="g-mode" className={nativeSelectClass} value={paymentMode} onChange={(e) => setPaymentMode(e.target.value as "CREDIT" | "PAID_NOW")}>
+              {sourceType === "SUPPLIER" && <option value="CREDIT">On credit</option>}
+              <option value="PAID_NOW">Paid now</option>
+            </select>
+          </div>
+          {paymentMode === "PAID_NOW" ? (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="g-method">Paid by</Label>
+                <select id="g-method" className={nativeSelectClass} value={paidMethod} onChange={(e) => setPaidMethod(e.target.value as typeof paidMethod)}>
+                  <option value="Cash">Cash</option>
+                  <option value="BankTransfer">Bank transfer</option>
+                  <option value="CHEQUE">Cheque</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="g-ref">Reference</Label>
+                <Input id="g-ref" value={paidReference} onChange={(e) => setPaidReference(e.target.value)} maxLength={80} placeholder={paidMethod === "Cash" ? "Optional" : paidMethod === "CHEQUE" ? "Cheque number" : "Bank reference"} />
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2 sm:col-span-2" data-testid="credit-note">
+              <Label>Credit terms</Label>
+              <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                {supplier ? `${supplier.creditDays} days. Due ${dueDate?.split("-").reverse().join("/")}.` : "Select a supplier."}
+                {supplier && ` ${MARGIN_RULE_LABELS[supplier.rule]}${percent != null ? `, ${percent}%` : ""}.`}
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Items received</CardTitle>
+          <CardDescription>
+            {rule === "DISCOUNT_OFF_LIST" ? "Enter the supplier list price: the unit cost is worked out from the margin rule, and the selling price is the list price." : rule === "MARKUP_ON_COST" ? "Enter the unit cost: the selling price is cost plus the markup." : "Enter the price you paid per unit."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="min-w-56">Item</TableHead>
+                <TableHead className="w-24 text-right">Qty</TableHead>
+                {rule === "DISCOUNT_OFF_LIST" ? <TableHead className="w-36 text-right">List price</TableHead> : <TableHead className="w-36 text-right">Unit cost</TableHead>}
+                {rule === "DISCOUNT_OFF_LIST" && <TableHead className="w-32 text-right">Unit cost</TableHead>}
+                <TableHead className="w-36 text-right">Selling price</TableHead>
+                <TableHead className="w-32 text-right">Line total</TableHead>
+                <TableHead className="w-10" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map(({ line, p }) => (
+                <TableRow key={line.key} data-testid="grn-line">
+                  <TableCell>
+                    <select aria-label="Item" className={nativeSelectClass} value={line.itemId} onChange={(e) => setLine(line.key, { itemId: e.target.value })} required>
+                      <option value="">Select item</option>
+                      {data.items.map((i) => <option key={i.id} value={i.id}>{i.sku} {i.name}</option>)}
+                    </select>
+                  </TableCell>
+                  <TableCell><Input aria-label="Quantity" type="number" min={1} step={1} className="text-right" value={line.quantity} onChange={(e) => setLine(line.key, { quantity: e.target.value })} required /></TableCell>
+                  {rule === "DISCOUNT_OFF_LIST" ? (
+                    <TableCell><Input aria-label="List price" type="number" min={0} step="0.01" className="text-right" value={line.listPrice} onChange={(e) => setLine(line.key, { listPrice: e.target.value })} required /></TableCell>
+                  ) : (
+                    <TableCell><Input aria-label="Unit cost" type="number" min={0} step="0.01" className="text-right" value={line.unitCost} onChange={(e) => setLine(line.key, { unitCost: e.target.value })} required /></TableCell>
+                  )}
+                  {rule === "DISCOUNT_OFF_LIST" && <TableCell className="text-right" data-testid="line-cost">{p && Number.isFinite(p.unitCost) ? formatMoney(p.unitCost) : "-"}</TableCell>}
+                  <TableCell className="text-right" data-testid="line-selling">{p ? formatMoney(p.suggestedSelling) : "-"}</TableCell>
+                  <TableCell className="text-right" data-testid="line-total">{p && Number.isFinite(p.unitCost) ? formatMoney(p.unitCost * (Number(line.quantity) || 0)) : "-"}</TableCell>
+                  <TableCell>
+                    <Button type="button" size="sm" variant="ghost" aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((l) => l.key !== line.key))}><Trash2 className="size-3.5" /></Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Button type="button" variant="outline" size="sm" onClick={() => setLines((ls) => [...ls, newLine()])}><Plus className="size-3.5" /> Add line</Button>
+            <div className="text-right">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">GRN total</p>
+              <p className="text-xl font-semibold" data-testid="grn-total">{costKnown ? formatMoney(total) : "Calculated on saving"}</p>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={updatePrice} onChange={(e) => setUpdatePrice(e.target.checked)} data-testid="update-price" />
+            Update the item selling price to the suggested price
+          </label>
+          <div className="space-y-2">
+            <Label htmlFor="g-note">Note (optional)</Label>
+            <Input id="g-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy || !sourceId} data-testid="save-grn">{busy && <LoaderCircle className="size-4 animate-spin" />} Save GRN</Button>
+        <Link href={`/dashboard/parts/${kind}/grn`} className="inline-flex h-9 items-center px-3 text-sm text-muted-foreground hover:underline">Cancel</Link>
+      </div>
+    </form>
+  )
+}

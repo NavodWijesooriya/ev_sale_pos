@@ -3,6 +3,7 @@ import {
   Building2,
   Gift,
   Handshake,
+  PackageSearch,
   Percent,
   Lock,
   SlidersHorizontal,
@@ -33,6 +34,7 @@ export type SettingsKey =
   | "commissions"
   | "supplier-commission"
   | "free-items"
+  | "parts"
   | "branches"
   | "vehicle-models"
   | "appearance"
@@ -113,6 +115,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         href: "/dashboard/settings/supplier-commission",
         icon: Handshake,
         description: "Per-unit commission suppliers pay you, by how much of the monthly target is achieved.",
+        canAccess: ownerOnly,
+      },
+      {
+        key: "parts",
+        title: "Parts Defaults",
+        href: "/dashboard/settings/parts",
+        icon: PackageSearch,
+        description: "Default credit days and margin for spare parts and accessories bought from suppliers.",
         canAccess: ownerOnly,
       },
       {

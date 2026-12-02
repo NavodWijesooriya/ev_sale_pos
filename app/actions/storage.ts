@@ -13,7 +13,7 @@
 
 import { z } from "zod"
 import { getCatalogManagementAccess } from "@/app/actions/inventory"
-import { requireOwner, requireUser } from "@/lib/authorize"
+import { requireOwner, requirePermission, requireUser } from "@/lib/authorize"
 import {
   PUBLIC_BUCKET,
   assertOwnPath,
@@ -36,6 +36,7 @@ const prepareSchema = z.object({
 
 async function authorize(type: (typeof PUBLIC_MEDIA_TYPES)[number]) {
   if (type === "branding") return requireOwner()
+  if (type === "part-item") return requirePermission("MANAGE_PARTS_CATALOGUE")
   // vehicle-model: the same people who may manage the catalog
   const user = await requireUser()
   if (!(await getCatalogManagementAccess())) throw new Error("You do not have permission to change vehicle model photos.")

@@ -11,11 +11,13 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  Cog,
   FileText,
   HandCoins,
   HelpCircle,
   LayoutDashboard,
   Landmark,
+  PackageOpen,
   PanelLeft,
   PanelLeftClose,
   ShieldAlert,
@@ -123,6 +125,28 @@ export const navigationItems: NavItem[] = [
     ],
   },
   {
+    title: "Spare Parts",
+    href: "/dashboard/parts/spare-parts/items",
+    icon: Cog,
+    anyPermission: ["MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK"],
+    children: [
+      { title: "Items", href: "/dashboard/parts/spare-parts/items" },
+      { title: "Stock", href: "/dashboard/parts/spare-parts/stock" },
+      { title: "GRN", href: "/dashboard/parts/spare-parts/grn" },
+    ],
+  },
+  {
+    title: "Accessories",
+    href: "/dashboard/parts/accessories/items",
+    icon: PackageOpen,
+    anyPermission: ["MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK"],
+    children: [
+      { title: "Items", href: "/dashboard/parts/accessories/items" },
+      { title: "Stock", href: "/dashboard/parts/accessories/stock" },
+      { title: "GRN", href: "/dashboard/parts/accessories/grn" },
+    ],
+  },
+  {
     title: "Supplier Management",
     href: "/dashboard/suppliers",
     icon: HandCoins,
@@ -131,7 +155,11 @@ export const navigationItems: NavItem[] = [
       { title: "Suppliers", href: "/dashboard/suppliers/list", anyPermission: ["MANAGE_SUPPLIERS"] },
       // Per bike: pay the supplier after the bike is sold.
       { title: "Supplier Payments", href: "/dashboard/suppliers/bike-payments", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
+      { title: "Parts Supplier Payments", href: "/dashboard/suppliers/parts-payments", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
       { title: "Cheque Management", href: "/dashboard/suppliers/cheques", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
+      // Outside vendors are separate from suppliers.
+      { title: "Outside Vendors", href: "/dashboard/suppliers/vendors", anyPermission: ["MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK"] },
+      { title: "Vendor Purchases", href: "/dashboard/suppliers/vendor-purchases", anyPermission: ["MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK", "MANAGE_SUPPLIER_PAYMENTS"] },
       { title: "Supplier Reports", href: "/dashboard/suppliers/reports", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
       // Dealership income: owner only (the page and server actions enforce it too).
       { title: "Supplier Commission", href: "/dashboard/suppliers/commission", ownerOnly: true },
@@ -144,7 +172,6 @@ export const navigationItems: NavItem[] = [
     anyPermission: ["MANAGE_WARRANTY_SERVICE"],
     children: [
       { title: "Service", href: "/dashboard/services" },
-      { title: "Spare Parts Inventory", href: "/dashboard/services/spare-parts" },
     ],
   },
   { title: "Reports", href: "/dashboard/reports", icon: BarChart3, anyPermission: ["VIEW_REPORTS"] },

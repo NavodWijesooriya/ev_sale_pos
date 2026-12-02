@@ -14,6 +14,7 @@ async function requireSupplierManagement() {
   const user = await requirePermission("MANAGE_SUPPLIERS")
   return {
     organizationId: user.organizationId,
+    isOwner: user.role === "OrgAdmin" || user.role === "SuperAdmin",
     actor: { id: user.id, name: user.name, organizationId: user.organizationId, branchId: user.branchId },
   }
 }
@@ -232,13 +233,20 @@ export interface CreateSupplierInput {
   contactPerson?: string
   phone?: string
   email?: string
+  /** What the supplier sells: bikes (default), parts or both. */
+  kind?: "BIKES" | "PARTS" | "BOTH"
+  /** Credit days for parts GRNs; null = the dealership default. */
+  creditDays?: number | null
+  /** Owner only. null = the dealership default. */
+  partsMarginRule?: "DISCOUNT_OFF_LIST" | "MARKUP_ON_COST" | null
+  partsMarginPercent?: number | null
 }
 
 export interface UpdateSupplierInput extends CreateSupplierInput {
   id: string
 }
 
-function getSupplierData(input: CreateSupplierInput) {
+function getSupplierData(input: CreateSupplierInput, isOwner: boolean) {
   if (!input.name?.trim()) throw new Error("Supplier company name is required.")
 
   const email = input.email?.trim() || null
@@ -246,11 +254,24 @@ function getSupplierData(input: CreateSupplierInput) {
     throw new Error("Please provide a valid supplier email address.")
   }
 
+  if (input.kind !== undefined && !["BIKES", "PARTS", "BOTH"].includes(input.kind)) throw new Error("Select what the supplier sells.")
+  if (input.creditDays != null && (!Number.isInteger(input.creditDays) || input.creditDays < 0 || input.creditDays > 365)) {
+    throw new Error("Credit days must be a whole number between 0 and 365.")
+  }
+  if (input.partsMarginPercent != null && (!Number.isFinite(input.partsMarginPercent) || input.partsMarginPercent < 0 || input.partsMarginPercent >= 95)) {
+    throw new Error("Margin must be between 0% and 95%.")
+  }
+
   return {
     name: input.name.trim(),
     contactPerson: input.contactPerson?.trim() || null,
     phone: input.phone?.trim() || null,
     email,
+    ...(input.kind ? { kind: input.kind } : {}),
+    ...(input.creditDays !== undefined ? { creditDays: input.creditDays } : {}),
+    // Margin is owner-only: anyone else leaves it as it is.
+    ...(isOwner && input.partsMarginRule !== undefined ? { partsMarginRule: input.partsMarginRule } : {}),
+    ...(isOwner && input.partsMarginPercent !== undefined ? { partsMarginPercent: input.partsMarginPercent } : {}),
   }
 }
 
@@ -276,13 +297,13 @@ export async function getSuppliers() {
 
 export async function createSupplier(input: CreateSupplierInput) {
   try {
-    const { organizationId, actor } = await requireSupplierManagement()
+    const { organizationId, actor, isOwner } = await requireSupplierManagement()
 
     const supplier = await prisma.$transaction(async (tx) => {
       const created = await tx.supplier.create({
         data: {
           organizationId,
-          ...getSupplierData(input),
+          ...getSupplierData(input, isOwner),
         },
       })
       await recordAudit(tx, actor, {
@@ -309,13 +330,13 @@ export async function createSupplier(input: CreateSupplierInput) {
 
 export async function updateSupplier(input: UpdateSupplierInput) {
   try {
-    const { organizationId, actor } = await requireSupplierManagement()
+    const { organizationId, actor, isOwner } = await requireSupplierManagement()
     if (!input.id?.trim()) throw new Error("Supplier ID is required.")
 
     const supplier = await prisma.$transaction(async (tx) => {
       const result = await tx.supplier.updateMany({
         where: { id: input.id, organizationId },
-        data: getSupplierData(input),
+        data: getSupplierData(input, isOwner),
       })
       if (result.count === 0) throw new Error("Supplier not found in your dealership.")
       const updated = await tx.supplier.findFirstOrThrow({ where: { id: input.id, organizationId } })

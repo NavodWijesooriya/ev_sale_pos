@@ -49,6 +49,10 @@ model Organization {
   subscriptionStatus    SubscriptionStatus @default(Active)
   expiryDate            DateTime?
   staffCanManageCatalog Boolean            @default(false)
+  // Spare parts & accessories defaults (a supplier can override each one).
+  partsCreditDays       Int                @default(30)
+  partsMarginPercent    Float              @default(20)
+  partsMarginRule       PartsMarginRule    @default(DISCOUNT_OFF_LIST)
   createdAt             DateTime           @default(now())
 
   users                      User[]
@@ -90,6 +94,12 @@ model Organization {
   supplierBikePayables       SupplierBikePayable[]
   supplierBikePayments       SupplierBikePayment[]
   supplierBikeCheques        SupplierBikeCheque[]
+  partCategories             PartCategory[]
+  partStocks                 PartStock[]
+  partStockMovements         PartStockMovement[]
+  vendors                    Vendor[]
+  partsGrns                  PartsGrn[]
+  partsGrnPayments           PartsGrnPayment[]
 }
 
 // Owner-configured commission rules. Finance rates live on FinanceCompany.defaultCommissionRate.
@@ -218,18 +228,21 @@ model Branch {
   contactNumber  String?
   createdAt      DateTime     @default(now())
 
-  users            User[]
-  vehicles         Vehicle[]
-  grns             GRN[]
-  supplierPayments SupplierPayment[]
-  financeReceipts  FinanceReceipt[]
-  bankDeposits     BankDeposit[]
-  sales            Sale[]
-  advancePayments  AdvancePayment[]
-  serviceRecords   ServiceRecord[]
-  testRides        TestRide[]
-  transfersOut     StockTransfer[]   @relation("StockTransferFrom")
-  transfersIn      StockTransfer[]   @relation("StockTransferTo")
+  users              User[]
+  vehicles           Vehicle[]
+  grns               GRN[]
+  supplierPayments   SupplierPayment[]
+  financeReceipts    FinanceReceipt[]
+  bankDeposits       BankDeposit[]
+  sales              Sale[]
+  advancePayments    AdvancePayment[]
+  serviceRecords     ServiceRecord[]
+  testRides          TestRide[]
+  transfersOut       StockTransfer[]     @relation("StockTransferFrom")
+  transfersIn        StockTransfer[]     @relation("StockTransferTo")
+  partStocks         PartStock[]
+  partStockMovements PartStockMovement[]
+  partsGrns          PartsGrn[]
 }
 
 // ==========================================
@@ -237,14 +250,21 @@ model Branch {
 // ==========================================
 
 model Supplier {
-  id             String       @id @default(uuid())
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String
-  contactPerson  String?
-  phone          String?
-  email          String?
+  id                 String           @id @default(uuid())
+  organizationId     String
+  organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name               String
+  contactPerson      String?
+  phone              String?
+  email              String?
+  // What the supplier sells us. BIKES = existing bike suppliers; PARTS / BOTH can also supply spare parts & accessories.
+  kind               SupplierKind     @default(BIKES)
+  creditDays         Int? // null = organization default
+  partsMarginRule    PartsMarginRule? // null = organization default
+  partsMarginPercent Float? // null = organization default
 
+  partsGrns      PartsGrn[]
+  partsPayments  PartsGrnPayment[]
   grns           GRN[]
   payments       SupplierPayment[]
   cheques        Cheque[]
@@ -961,22 +981,233 @@ model ServiceRecord {
   serviceJob         ServiceJob?
 }
 
+enum SupplierKind {
+  BIKES
+  PARTS
+  BOTH
+}
+
+enum PartsMarginRule {
+  DISCOUNT_OFF_LIST // cost = list x (1 - margin%), selling price = list
+  MARKUP_ON_COST // selling price = cost x (1 + margin%)
+}
+
+enum PartItemType {
+  SPARE_PART
+  ACCESSORY
+}
+
+// Category lists are separate per item type.
+model PartCategory {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type           PartItemType
+  name           String
+  createdAt      DateTime     @default(now())
+
+  items SparePart[]
+
+  @@unique([organizationId, type, name])
+}
+
+// One catalogue for spare parts AND accessories (type). `price` is the selling price, `stockQuantity` the total over all
+// branches (kept in step with PartStock by lib/parts-stock-server.ts, the only writer).
 model SparePart {
+  id               String        @id @default(uuid())
+  organizationId   String
+  organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type             PartItemType  @default(SPARE_PART)
+  name             String
+  sku              String
+  partNumber       String?
+  categoryId       String?
+  category         PartCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  brand            String?
+  compatibleModels String? // free text, e.g. "Yadea G5, NIU NQi"
+  unit             String        @default("pcs")
+  listPrice        Float? // supplier list price / MRP
+  avgCost          Float         @default(0) // weighted average cost (written by GRNs only)
+  price            Float // selling price
+  reorderLevel     Int           @default(0)
+  imageUrl         String?
+  isActive         Boolean       @default(true)
+  stockQuantity    Int           @default(0)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  serviceParts ServicePart[]
+  stocks       PartStock[]
+  movements    PartStockMovement[]
+  grnLines     PartsGrnLine[]
+
+  @@unique([organizationId, sku])
+  @@index([organizationId, name])
+  @@index([organizationId, type])
+}
+
+model PartStock {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  itemId         String
+  item           SparePart    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  branchId       String
+  branch         Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  quantity       Int          @default(0)
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([itemId, branchId])
+  @@index([organizationId, branchId])
+}
+
+enum PartMovementType {
+  GRN_IN
+  GRN_VOID
+  SALE_OUT
+  SERVICE_USE
+  SERVICE_RETURN
+  ADJUSTMENT
+  TRANSFER_OUT
+  TRANSFER_IN
+}
+
+// Append-only stock ledger. quantity is signed; balanceAfter is the branch balance after the movement.
+model PartStockMovement {
+  id             String           @id @default(uuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  itemId         String
+  item           SparePart        @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  branchId       String
+  branch         Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  type           PartMovementType
+  quantity       Int
+  balanceAfter   Int
+  unitCost       Float?
+  reason         String?
+  refType        String? // PartsGrn | ServiceRecord | Transfer
+  refId          String?
+  createdById    String?
+  createdByName  String
+  createdAt      DateTime         @default(now())
+
+  @@index([organizationId, itemId, createdAt])
+  @@index([organizationId, branchId, createdAt])
+  @@index([refType, refId])
+}
+
+// A lightweight outside/local vendor (paid on the spot). Separate from the bike/parts Supplier.
+model Vendor {
   id             String       @id @default(uuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name           String
-  sku            String
-  partNumber     String?
-  price          Float
-  stockQuantity  Int          @default(0)
+  phone          String?
+  address        String?
+  isActive       Boolean      @default(true)
   createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
 
-  serviceParts ServicePart[]
+  grns PartsGrn[]
 
-  @@unique([organizationId, sku])
-  @@index([organizationId, name])
+  @@unique([organizationId, name])
+}
+
+enum PartsPaymentMode {
+  CREDIT
+  PAID_NOW
+}
+
+enum PartsGrnStatus {
+  ACTIVE
+  VOIDED
+}
+
+// A spare parts / accessories goods-received note (separate from the bike GRN). CREDIT creates a payable (total, due
+// date, payments); PAID_NOW is settled at once and has no payable.
+model PartsGrn {
+  id             String           @id @default(uuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  grnNumber      String
+  type           PartItemType
+  branchId       String
+  branch         Branch           @relation(fields: [branchId], references: [id])
+  supplierId     String?
+  supplier       Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  vendorId       String?
+  vendor         Vendor?          @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  sourceName     String // snapshot of the supplier / vendor name
+  grnDate        DateTime
+  invoiceNo      String?
+  paymentMode    PartsPaymentMode
+  paidMethod     String? // PAID_NOW: Cash | BankTransfer | CHEQUE
+  paidReference  String?
+  dueDate        DateTime?
+  total          Float
+  note           String?
+  status         PartsGrnStatus   @default(ACTIVE)
+  voidReason     String?
+  voidedAt       DateTime?
+  voidedByName   String?
+  createdById    String?
+  createdByName  String
+  createdAt      DateTime         @default(now())
+
+  lines    PartsGrnLine[]
+  payments PartsGrnPayment[]
+
+  @@unique([organizationId, grnNumber])
+  @@index([organizationId, type, grnDate])
+  @@index([organizationId, supplierId, paymentMode])
+  @@index([organizationId, vendorId])
+}
+
+model PartsGrnLine {
+  id           String    @id @default(uuid())
+  grnId        String
+  grn          PartsGrn  @relation(fields: [grnId], references: [id], onDelete: Cascade)
+  itemId       String
+  item         SparePart @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  quantity     Int
+  listPrice    Float?
+  unitCost     Float
+  sellingPrice Float // suggested selling price at the time
+  updatedPrice Boolean   @default(false) // the item's selling price was updated from this line
+
+  @@index([grnId])
+  @@index([itemId])
+}
+
+// A payment against a CREDIT parts GRN. Cheque payments link to the same cheque table as bike payments.
+model PartsGrnPayment {
+  id             String                    @id @default(uuid())
+  organizationId String
+  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  grnId          String
+  grn            PartsGrn                  @relation(fields: [grnId], references: [id], onDelete: Cascade)
+  supplierId     String?
+  supplier       Supplier?                 @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  batchId        String?
+  chequeId       String?
+  cheque         SupplierBikeCheque?       @relation(fields: [chequeId], references: [id], onDelete: SetNull)
+  amount         Float
+  method         String // Cash | BankTransfer | CHEQUE
+  paymentDate    DateTime
+  referenceNo    String?
+  note           String?
+  status         SupplierBikePaymentStatus @default(ACTIVE)
+  createdById    String?
+  createdByName  String
+  createdAt      DateTime                  @default(now())
+  voidedAt       DateTime?
+  voidedByName   String?
+  voidReason     String?
+
+  @@index([organizationId, paymentDate])
+  @@index([grnId, status])
+  @@index([chequeId])
+  @@index([supplierId])
 }
 
 model ServiceJob {
@@ -1455,9 +1686,9 @@ model SupplierCommissionLine {
  * a mistake is voided with a reason (never deleted). Works for open and closed months.
  */
 model SupplierCommissionReceipt {
-  id             String                   @id @default(uuid())
+  id             String                    @id @default(uuid())
   organizationId String
-  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   supplierId     String
   supplierName   String
   month          String // "YYYY-MM"
@@ -1474,8 +1705,8 @@ model SupplierCommissionReceipt {
   voidReason     String?
   recordedById   String?
   recordedByName String?
-  createdAt      DateTime                 @default(now())
-  updatedAt      DateTime                 @default(now()) @updatedAt
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @default(now()) @updatedAt
 
   @@index([organizationId, month, status])
   @@index([organizationId, supplierId, month])
@@ -1649,11 +1880,11 @@ enum BikeChequeStatus {
  * A cheque given to a supplier for one or more bike payment lines. Bounced or cancelled: the linked payments are voided.
  */
 model SupplierBikeCheque {
-  id             String           @id @default(uuid())
+  id             String       @id @default(uuid())
   organizationId String
-  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   supplierId     String?
-  supplier       Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  supplier       Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   supplierName   String // snapshot, so history survives a supplier being renamed or removed
 
   chequeNumber String
@@ -1674,8 +1905,9 @@ model SupplierBikeCheque {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  payments SupplierBikePayment[]
-  events   SupplierBikeChequeEvent[]
+  payments      SupplierBikePayment[]
+  partsPayments PartsGrnPayment[]
+  events        SupplierBikeChequeEvent[]
 
   @@index([organizationId, status, chequeDate])
   @@index([supplierId])
