@@ -205,8 +205,8 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
                 </div>
                 <Field label="Image description (alt text)" hint="Describe the scene for people using screen readers, e.g. a rider on a coastal road at sunset."><Input value={slide.alt} maxLength={160} onChange={(e) => setSlide(i, { alt: e.target.value })} /></Field>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Vehicle position, left to right (%)" hint="0 = left edge, 100 = right edge. Keeps the vehicle in view on screens that crop the photo."><Input type="number" min={0} max={100} value={slide.focalX} onChange={(e) => setSlide(i, { focalX: Math.min(100, Math.max(0, Number(e.target.value))) })} /></Field>
-                  <Field label="Vehicle position, top to bottom (%)"><Input type="number" min={0} max={100} value={slide.focalY} onChange={(e) => setSlide(i, { focalY: Math.min(100, Math.max(0, Number(e.target.value))) })} /></Field>
+                  <Field label="Vehicle position, left to right (%)" hint="Focus point of the photo (default 70). 0 = left edge, 100 = right edge. On wide screens the photo is cropped top and bottom around this point so the vehicle stays in view."><Input type="number" min={0} max={100} value={slide.focalX} onChange={(e) => setSlide(i, { focalX: Math.min(100, Math.max(0, Number(e.target.value))) })} /></Field>
+                  <Field label="Vehicle position, top to bottom (%)" hint="Default 60. 0 = top, 100 = bottom."><Input type="number" min={0} max={100} value={slide.focalY} onChange={(e) => setSlide(i, { focalY: Math.min(100, Math.max(0, Number(e.target.value))) })} /></Field>
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">
                   <Field label="Headline"><Input value={slide.headline} maxLength={90} onChange={(e) => setSlide(i, { headline: e.target.value })} /></Field>
@@ -224,7 +224,7 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
             variant="outline"
             className="gap-2"
             disabled={content.heroSlides.length >= MAX_HERO_SLIDES}
-            onClick={() => patch({ heroSlides: [...content.heroSlides, { id: newId(), imageUrl: "", mobileImageUrl: "", alt: "", focalX: 50, focalY: 50, headline: "", subline: "", cta1Label: "Book a test ride", cta1Href: "", cta2Label: "", cta2Href: "" }] })}
+            onClick={() => patch({ heroSlides: [...content.heroSlides, { id: newId(), imageUrl: "", mobileImageUrl: "", alt: "", focalX: 70, focalY: 60, headline: "", subline: "", cta1Label: "Book a test ride", cta1Href: "", cta2Label: "", cta2Href: "" }] })}
           >
             <Plus className="size-4" /> Add slide
           </Button>

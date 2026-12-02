@@ -76,7 +76,7 @@ export function HeroCarousel({
   const items: HeroSlide[] =
     slides.length > 0
       ? slides
-      : [{ id: "default", imageUrl: "", mobileImageUrl: "", alt: "", focalX: 50, focalY: 50, headline: fallbackHeadline, subline: fallbackSubline, cta1Label: "Book a test ride", cta1Href: "", cta2Label: "Explore models", cta2Href: "#models" }]
+      : [{ id: "default", imageUrl: "", mobileImageUrl: "", alt: "", focalX: 70, focalY: 60, headline: fallbackHeadline, subline: fallbackSubline, cta1Label: "Book a test ride", cta1Href: "", cta2Label: "Explore models", cta2Href: "#models" }]
 
   const [index, setIndex] = React.useState(0)
   const [hovering, setHovering] = React.useState(false)
@@ -123,7 +123,7 @@ export function HeroCarousel({
             aria-roledescription="slide"
             aria-label={`${i + 1} of ${count}`}
             aria-hidden={!isActive}
-            className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-[600ms] ease-in-out motion-reduce:transition-none lg:relative lg:block lg:aspect-[2576/1438] lg:max-h-[100svh] lg:min-h-[32rem] ${isActive ? "z-10 opacity-100" : "pointer-events-none opacity-0"}`}
+            className={`col-start-1 row-start-1 flex flex-col transition-opacity duration-[600ms] ease-in-out motion-reduce:transition-none w-full lg:relative lg:block lg:h-[min(100svh,56.25vw)] lg:min-h-[32rem] ${isActive ? "z-10 opacity-100" : "pointer-events-none opacity-0"}`}
           >
             {/* Photo */}
             <div className="relative aspect-square w-full shrink-0 overflow-hidden lg:absolute lg:inset-0 lg:aspect-auto">
@@ -142,8 +142,8 @@ export function HeroCarousel({
 
             {/* Text */}
             <div className="relative flex-1 bg-neutral-950 px-5 pb-20 pt-2 sm:px-8 lg:absolute lg:inset-0 lg:flex lg:items-center lg:bg-transparent lg:p-0">
-              <div className="mx-auto w-full max-w-7xl lg:px-8">
-                <div className="max-w-xl lg:max-w-md xl:max-w-xl 2xl:max-w-2xl">
+              <div className="mx-auto w-full max-w-7xl lg:px-8 min-[1700px]:mx-0 min-[1700px]:max-w-none min-[1700px]:pl-[6vw]!">
+                <div className="max-w-xl lg:max-w-md xl:max-w-xl">
                   {slide.headline && (
                     <h1 className="text-balance text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl xl:text-6xl 2xl:text-7xl">{slide.headline}</h1>
                   )}
