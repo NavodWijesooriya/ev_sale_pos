@@ -11,6 +11,7 @@ import { CANCELLED_SALE_STATUS } from "@/lib/sale-status"
 import {
   addLine,
   colomboRangeFromKeys,
+  splitLine,
   emptyTotals,
   loadServiceIncome,
   loadSoldLines,
@@ -59,10 +60,11 @@ export interface PartsSalesItemRow {
   categoryName: string | null
   quantity: number
   revenue: number
-  /** Owner only. */
+  /** Owner only. cost / profit are the sale margin of vendor parts; commission is the supplier commission expected. */
   cost: number | null
   profit: number | null
   marginPercent: number | null
+  commission: number | null
 }
 
 export interface PartsSalesInvoiceRow {
@@ -80,7 +82,10 @@ export interface PartsSalesInvoiceRow {
   unitPrice: number
   lineTotal: number
   cost: number | null
+  /** Sale margin (vendor parts). */
   profit: number | null
+  /** Supplier commission expected on this line. */
+  commission: number | null
 }
 
 export interface PartsSalesReport {
@@ -105,9 +110,10 @@ export interface PartsTotalsView {
   cost: number | null
   profit: number | null
   marginPercent: number | null
+  commission: number | null
 }
 
-const margin = (t: PartsTotals) => (t.revenue > 0 ? round2((t.profit / t.revenue) * 100) : 0)
+const margin = (t: PartsTotals) => (t.marginRevenue > 0 ? round2((t.profit / t.marginRevenue) * 100) : 0)
 
 export async function getPartsSalesReport(filters: PartsSalesFilters = {}): Promise<PartsSalesReport> {
   const user = await reportViewer()
@@ -137,7 +143,7 @@ export async function getPartsSalesReport(filters: PartsSalesFilters = {}): Prom
     addLine(all, l)
     addLine(l.itemType === "SPARE_PART" ? spare : acc, l)
   }
-  const view = (t: PartsTotals): PartsTotalsView => ({ quantity: t.quantity, revenue: t.revenue, cost: owner ? t.cost : null, profit: owner ? t.profit : null, marginPercent: owner ? margin(t) : null })
+  const view = (t: PartsTotals): PartsTotalsView => ({ quantity: t.quantity, revenue: t.revenue, cost: owner ? t.cost : null, profit: owner ? t.profit : null, marginPercent: owner ? margin(t) : null, commission: owner ? t.commission : null })
 
   return {
     from: range.from,
@@ -163,10 +169,11 @@ export async function getPartsSalesReport(filters: PartsSalesFilters = {}): Prom
         cost: owner ? r.totals.cost : null,
         profit: owner ? r.totals.profit : null,
         marginPercent: owner ? margin(r.totals) : null,
+        commission: owner ? r.totals.commission : null,
       }))
       .sort((a, b) => b.revenue - a.revenue),
     invoices: lines.map((l) => {
-      const cost = l.unitCost * l.quantity
+      const split = splitLine(l)
       return {
         lineId: l.id,
         date: l.createdAt.toISOString(),
@@ -180,8 +187,9 @@ export async function getPartsSalesReport(filters: PartsSalesFilters = {}): Prom
         quantity: l.quantity,
         unitPrice: l.unitPrice,
         lineTotal: l.lineTotal,
-        cost: owner ? round2(cost) : null,
-        profit: owner ? round2(l.lineTotal - cost) : null,
+        cost: owner ? split.marginCost : null,
+        profit: owner ? split.margin : null,
+        commission: owner ? split.commission : null,
       }
     }),
   }
@@ -427,7 +435,7 @@ export async function getPartsDashboardStats(): Promise<PartsDashboardStats | nu
       loadSoldLines(prisma, organizationId, { start: month.start, end: month.end }),
       loadServiceIncome(prisma, organizationId, { start: month.start, end: month.end }, null),
     ])
-    const profitOf = (type: "SPARE_PART" | "ACCESSORY") => round2(monthLines.filter((l) => l.itemType === type).reduce((s, l) => s + l.lineTotal - l.unitCost * l.quantity, 0))
+    const profitOf = (type: "SPARE_PART" | "ACCESSORY") => round2(monthLines.filter((l) => l.itemType === type).reduce((s, l) => s + splitLine(l).margin, 0))
     const service = totalServiceIncome(serviceRows)
     const monthSparePartsProfit = profitOf("SPARE_PART")
     const monthAccessoriesProfit = profitOf("ACCESSORY")

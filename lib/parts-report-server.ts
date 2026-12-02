@@ -62,6 +62,8 @@ export async function loadSoldLines(client: Client, organizationId: string, f: S
       sale: { select: { invoiceNumber: true, customer: { select: { name: true } } } },
       partsSale: { select: { invoiceNumber: true, customerName: true } },
       branch: { select: { name: true } },
+      // Which GRN lot each unit came from (cancelled sales are already left out above).
+      allocations: { where: { active: true }, select: { quantity: true, unitCost: true, soldValue: true, supplierId: true, commissionPercent: true, commissionBasis: true } },
     },
     orderBy: { createdAt: "desc" },
   })
@@ -69,20 +71,75 @@ export async function loadSoldLines(client: Client, organizationId: string, f: S
 
 export type SoldLine = Awaited<ReturnType<typeof loadSoldLines>>[number]
 
+export interface LineSplit {
+  /** Units bought from a supplier on the commission rule: sold at list = cost, so no sale margin. */
+  commissionQty: number
+  /** What those units sold for. */
+  commissionValue: number
+  /** Commission expected on this sale (supplier lots whose commission is on the SOLD value; PURCHASED lots earn on the GRN instead). */
+  commission: number
+  /** Revenue and cost of everything else (outside vendors, markup suppliers, stock with no GRN): the sale margin. */
+  marginRevenue: number
+  marginCost: number
+  margin: number
+}
+
+/**
+ * Splits a sold line in two: units from a commission supplier (income = the supplier commission) and the rest (income = price - cost).
+ * Units with no lot left (stock that never came through a GRN) are costed at the line's average-cost snapshot.
+ */
+export function splitLine(line: Pick<SoldLine, "quantity" | "lineTotal" | "unitCost" | "allocations">): LineSplit {
+  let commissionQty = 0
+  let commissionValue = 0
+  let commission = 0
+  let otherQty = 0
+  let otherCost = 0
+  for (const a of line.allocations) {
+    if (a.supplierId) {
+      commissionQty += a.quantity
+      commissionValue += a.soldValue
+      if (a.commissionBasis === "SOLD") commission += (a.soldValue * (a.commissionPercent ?? 0)) / 100
+    } else {
+      otherQty += a.quantity
+      otherCost += a.quantity * a.unitCost
+    }
+  }
+  const unallocated = Math.max(0, line.quantity - commissionQty - otherQty)
+  const marginCost = otherCost + unallocated * line.unitCost
+  const marginRevenue = line.lineTotal - commissionValue
+  return {
+    commissionQty,
+    commissionValue: round2(commissionValue),
+    commission: round2(commission),
+    marginRevenue: round2(marginRevenue),
+    marginCost: round2(marginCost),
+    margin: round2(marginRevenue - marginCost),
+  }
+}
+
 export interface PartsTotals {
   quantity: number
   revenue: number
+  /** Cost of the units that earn a sale margin (not the commission supplier's). */
   cost: number
+  /** Sale margin: vendor parts only. */
   profit: number
+  /** Revenue those margin units sold for (the denominator of the margin %). */
+  marginRevenue: number
+  /** Supplier commission expected on the parts sold. */
+  commission: number
 }
 
-export const emptyTotals = (): PartsTotals => ({ quantity: 0, revenue: 0, cost: 0, profit: 0 })
+export const emptyTotals = (): PartsTotals => ({ quantity: 0, revenue: 0, cost: 0, profit: 0, marginRevenue: 0, commission: 0 })
 
-export function addLine(totals: PartsTotals, line: Pick<SoldLine, "quantity" | "lineTotal" | "unitCost">) {
+export function addLine(totals: PartsTotals, line: Pick<SoldLine, "quantity" | "lineTotal" | "unitCost" | "allocations">) {
+  const s = splitLine(line)
   totals.quantity += line.quantity
   totals.revenue = round2(totals.revenue + line.lineTotal)
-  totals.cost = round2(totals.cost + line.unitCost * line.quantity)
-  totals.profit = round2(totals.revenue - totals.cost)
+  totals.cost = round2(totals.cost + s.marginCost)
+  totals.marginRevenue = round2(totals.marginRevenue + s.marginRevenue)
+  totals.profit = round2(totals.profit + s.margin)
+  totals.commission = round2(totals.commission + s.commission)
 }
 
 /** Parts & accessories sold in a period, for the daily / monthly sales reports and the dashboard. */
@@ -111,7 +168,7 @@ export async function summarizePartsSales(
   for (const l of lines) {
     if (l.itemType === "SPARE_PART") sparePartsTotal += l.lineTotal
     else accessoriesTotal += l.lineTotal
-    profit += l.lineTotal - l.unitCost * l.quantity
+    profit += splitLine(l).margin
     invoices.add(l.saleId ?? l.partsSaleId ?? l.id)
   }
   const [partsOnly, bikeSales] = await Promise.all([

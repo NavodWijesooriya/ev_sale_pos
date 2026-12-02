@@ -51,8 +51,9 @@ model Organization {
   staffCanManageCatalog Boolean            @default(false)
   // Spare parts & accessories defaults (a supplier can override each one).
   partsCreditDays       Int                @default(30)
-  partsMarginPercent    Float              @default(20)
-  partsMarginRule       PartsMarginRule    @default(DISCOUNT_OFF_LIST)
+  partsMarginPercent    Float              @default(20) // SUPPLIER_COMMISSION: the parts commission %; MARKUP_ON_COST: the markup %
+  partsMarginRule       PartsMarginRule    @default(SUPPLIER_COMMISSION)
+  partsCommissionBasis  PartsCommissionBasis @default(SOLD)
   createdAt             DateTime           @default(now())
 
   users                      User[]
@@ -102,6 +103,8 @@ model Organization {
   vendors                    Vendor[]
   partsGrns                  PartsGrn[]
   partsGrnPayments           PartsGrnPayment[]
+  partSaleAllocations        PartSaleAllocation[]
+  partsCommissionReceipts    PartsCommissionReceipt[]
   storefrontSettings         StorefrontSettings?
 }
 
@@ -294,6 +297,7 @@ model Supplier {
   creditDays         Int? // null = organization default
   partsMarginRule    PartsMarginRule? // null = organization default
   partsMarginPercent Float? // null = organization default
+  partsCommissionBasis PartsCommissionBasis? // null = organization default
 
   partsGrns      PartsGrn[]
   partsPayments  PartsGrnPayment[]
@@ -1033,8 +1037,15 @@ enum SupplierKind {
 }
 
 enum PartsMarginRule {
-  DISCOUNT_OFF_LIST // cost = list x (1 - margin%), selling price = list
+  DISCOUNT_OFF_LIST // LEGACY, no longer offered: cost = list x (1 - margin%), selling price = list. Kept so old rows still read.
   MARKUP_ON_COST // selling price = cost x (1 + margin%)
+  SUPPLIER_COMMISSION // cost = list = selling price; the supplier pays a monthly commission (%) on the parts sold / purchased
+}
+
+// What a supplier's parts commission is worked out on.
+enum PartsCommissionBasis {
+  SOLD // the value the parts were sold for, in the month they were sold
+  PURCHASED // the value bought on GRNs (qty x list price), in the month of the GRN
 }
 
 enum PartItemType {
@@ -1219,8 +1230,12 @@ model PartsGrnLine {
   quantity     Int
   listPrice    Float?
   unitCost     Float
-  sellingPrice Float // suggested selling price at the time
+  sellingPrice Float // selling price at the time
   updatedPrice Boolean   @default(false) // the item's selling price was updated from this line
+  // SUPPLIER_COMMISSION lots only: the commission % and basis in force when the GRN was saved (later settings never change them).
+  commissionPercent Float?
+  commissionBasis   PartsCommissionBasis?
+  allocations       PartSaleAllocation[]
 
   @@index([grnId])
   @@index([itemId])
@@ -2042,9 +2057,72 @@ model PartSaleLine {
   discount       Float        @default(0) // extra amount taken off the whole line
   lineTotal      Float // unitPrice x quantity - discount
   createdAt      DateTime     @default(now())
+  allocations    PartSaleAllocation[]
 
   @@index([organizationId, createdAt])
   @@index([organizationId, itemId])
   @@index([saleId])
   @@index([partsSaleId])
+}
+
+/**
+ * Which GRN lot (FIFO by GRN date, per item) the units of a sold line came from. Lots bought from a supplier on the
+ * SUPPLIER_COMMISSION rule carry supplierId and the commission % / basis of that GRN; other lots (vendors, markup
+ * suppliers) are kept too (supplierId null) so the sale margin uses the real cost. A cancelled sale releases its units
+ * back to the lots (active = false).
+ */
+model PartSaleAllocation {
+  id                String               @id @default(uuid())
+  organizationId    String
+  organization      Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  saleLineId        String
+  saleLine          PartSaleLine         @relation(fields: [saleLineId], references: [id], onDelete: Cascade)
+  grnLineId         String
+  grnLine           PartsGrnLine         @relation(fields: [grnLineId], references: [id], onDelete: Restrict)
+  supplierId        String? // set only for commission lots
+  itemType          PartItemType
+  quantity          Int
+  unitCost          Float // the lot's unit cost
+  soldValue         Float // what these units sold for (line total x their share of the line)
+  soldAt            DateTime
+  commissionPercent Float?
+  commissionBasis   PartsCommissionBasis?
+  active            Boolean              @default(true)
+  releasedAt        DateTime?
+  createdAt         DateTime             @default(now())
+
+  @@index([organizationId, supplierId, soldAt])
+  @@index([grnLineId, active])
+  @@index([saleLineId])
+}
+
+/**
+ * The supplier paid (part of) a month's PARTS commission. Several receipts per supplier and month; a mistake is voided with
+ * a reason (never deleted). Same shape as SupplierCommissionReceipt, kept apart so the bike commission is untouched.
+ */
+model PartsCommissionReceipt {
+  id             String                    @id @default(uuid())
+  organizationId String
+  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplierId     String
+  supplierName   String
+  month          String // "YYYY-MM"
+  amount         Float
+  receivedAt     DateTime
+  method         String?
+  reference      String?
+  note           String?
+  status         SupplierBikePaymentStatus @default(ACTIVE)
+  editReason     String?
+  voidedAt       DateTime?
+  voidedById     String?
+  voidedByName   String?
+  voidReason     String?
+  recordedById   String?
+  recordedByName String?
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @default(now()) @updatedAt
+
+  @@index([organizationId, month, status])
+  @@index([organizationId, supplierId, month])
 }

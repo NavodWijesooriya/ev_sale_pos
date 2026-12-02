@@ -30,8 +30,9 @@ export interface SupplierListItem {
   kind: "BIKES" | "PARTS" | "BOTH"
   creditDays: number | null
   /** Owner only (null for others). */
-  partsMarginRule: "DISCOUNT_OFF_LIST" | "MARKUP_ON_COST" | null
+  partsMarginRule: "SUPPLIER_COMMISSION" | "MARKUP_ON_COST" | null
   partsMarginPercent: number | null
+  partsCommissionBasis: "SOLD" | "PURCHASED" | null
 }
 
 interface SupplierListProps {
@@ -40,7 +41,7 @@ interface SupplierListProps {
   isOwner: boolean
 }
 
-const emptyForm = { name: "", contactPerson: "", phone: "", email: "", kind: "BIKES" as "BIKES" | "PARTS" | "BOTH", creditDays: "", marginRule: "", marginPercent: "" }
+const emptyForm = { name: "", contactPerson: "", phone: "", email: "", kind: "BIKES" as "BIKES" | "PARTS" | "BOTH", creditDays: "", marginRule: "", marginPercent: "", commissionBasis: "" }
 const selectClass = "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 dark:bg-input/30"
 
 export function SupplierList({ suppliers, canManage, isOwner }: SupplierListProps) {
@@ -68,6 +69,7 @@ export function SupplierList({ suppliers, canManage, isOwner }: SupplierListProp
       creditDays: supplier.creditDays == null ? "" : String(supplier.creditDays),
       marginRule: supplier.partsMarginRule ?? "",
       marginPercent: supplier.partsMarginPercent == null ? "" : String(supplier.partsMarginPercent),
+      commissionBasis: supplier.partsCommissionBasis ?? "",
     })
     setDialogOpen(true)
   }
@@ -76,13 +78,17 @@ export function SupplierList({ suppliers, canManage, isOwner }: SupplierListProp
     event.preventDefault()
     setBusy(true)
     try {
-      const { kind, creditDays, marginRule, marginPercent, ...base } = form
+      const { kind, creditDays, marginRule, marginPercent, commissionBasis, ...base } = form
       const payload = {
         ...base,
         kind,
         creditDays: creditDays.trim() === "" ? null : Number(creditDays),
         ...(isOwner
-          ? { partsMarginRule: (marginRule || null) as "DISCOUNT_OFF_LIST" | "MARKUP_ON_COST" | null, partsMarginPercent: marginPercent.trim() === "" ? null : Number(marginPercent) }
+          ? {
+              partsMarginRule: (marginRule || null) as "SUPPLIER_COMMISSION" | "MARKUP_ON_COST" | null,
+              partsMarginPercent: marginPercent.trim() === "" ? null : Number(marginPercent),
+              partsCommissionBasis: (commissionBasis || null) as "SOLD" | "PURCHASED" | null,
+            }
           : {}),
       }
       const result = editing ? await updateSupplier({ id: editing.id, ...payload }) : await createSupplier(payload)
@@ -231,19 +237,29 @@ export function SupplierList({ suppliers, canManage, isOwner }: SupplierListProp
               </div>
             </div>
             {isOwner && form.kind !== "BIKES" && (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-2">
-                  <Label htmlFor="sup-rule">Parts margin rule</Label>
+                  <Label htmlFor="sup-rule">Parts pricing rule</Label>
                   <select id="sup-rule" className={selectClass} value={form.marginRule} onChange={(e) => setForm({ ...form, marginRule: e.target.value })}>
-                    <option value="">Default</option>
-                    <option value="DISCOUNT_OFF_LIST">Discount off list price</option>
+                    <option value="">Default (supplier commission)</option>
+                    <option value="SUPPLIER_COMMISSION">Supplier commission</option>
                     <option value="MARKUP_ON_COST">Markup on cost</option>
                   </select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="sup-margin">Margin %</Label>
+                  <Label htmlFor="sup-margin">{form.marginRule === "MARKUP_ON_COST" ? "Markup %" : "Parts commission %"}</Label>
                   <Input id="sup-margin" type="number" min={0} max={94} step="0.1" placeholder="Default" value={form.marginPercent} onChange={(e) => setForm({ ...form, marginPercent: e.target.value })} />
                 </div>
+                {form.marginRule !== "MARKUP_ON_COST" && (
+                  <div className="space-y-2">
+                    <Label htmlFor="sup-basis">Commission based on</Label>
+                    <select id="sup-basis" className={selectClass} value={form.commissionBasis} onChange={(e) => setForm({ ...form, commissionBasis: e.target.value })}>
+                      <option value="">Default</option>
+                      <option value="SOLD">Parts sold</option>
+                      <option value="PURCHASED">Parts purchased (GRN)</option>
+                    </select>
+                  </div>
+                )}
               </div>
             )}
             <div className="grid gap-4 sm:grid-cols-2">

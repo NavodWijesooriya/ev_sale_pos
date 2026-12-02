@@ -22,18 +22,14 @@ function TotalsCard({ title, t, owner }: { title: string; t: PartsTotalsView; ow
         </div>
         <div className="text-muted-foreground">{t.quantity} sold</div>
         {owner && (
-          <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+          <div className="grid grid-cols-2 gap-2 pt-1 text-xs">
             <div>
-              <div className="text-muted-foreground">Cost</div>
-              {money(t.cost)}
+              <div className="text-muted-foreground">Sale margin (vendor parts)</div>
+              <span data-testid="totals-margin">{money(t.profit)}</span> <span className="text-muted-foreground">({pct(t.marginPercent)})</span>
             </div>
             <div>
-              <div className="text-muted-foreground">Profit</div>
-              {money(t.profit)}
-            </div>
-            <div>
-              <div className="text-muted-foreground">Margin</div>
-              {pct(t.marginPercent)}
+              <div className="text-muted-foreground">Supplier commission (expected)</div>
+              <span data-testid="totals-commission">{money(t.commission)}</span>
             </div>
           </div>
         )}
@@ -46,11 +42,11 @@ export function PartsSalesReportView({ report }: { report: PartsSalesReport }) {
   const owner = report.isOwner
   function exportCsv() {
     downloadCsv(`parts_sales_${report.from}_to_${report.to}.csv`, [
-      ["SKU", "Item", "Type", "Category", "Quantity", "Revenue", ...(owner ? ["Cost", "Profit", "Margin %"] : [])],
-      ...report.rows.map((r) => [r.sku, r.name, r.type === "SPARE_PART" ? "Spare part" : "Accessory", r.categoryName ?? "", r.quantity, r.revenue, ...(owner ? [r.cost, r.profit, r.marginPercent] : [])]),
+      ["SKU", "Item", "Type", "Category", "Quantity", "Revenue", ...(owner ? ["Cost (vendor parts)", "Sale margin", "Margin %", "Supplier commission (expected)"] : [])],
+      ...report.rows.map((r) => [r.sku, r.name, r.type === "SPARE_PART" ? "Spare part" : "Accessory", r.categoryName ?? "", r.quantity, r.revenue, ...(owner ? [r.cost, r.profit, r.marginPercent, r.commission] : [])]),
       [],
-      ["Invoice", "Date", "Customer", "Branch", "SKU", "Item", "Qty", "Unit price", "Line total", ...(owner ? ["Cost", "Profit"] : [])],
-      ...report.invoices.map((i) => [i.invoiceNumber, dayOf(i.date), i.customerName, i.branchName, i.sku, i.itemName, i.quantity, i.unitPrice, i.lineTotal, ...(owner ? [i.cost, i.profit] : [])]),
+      ["Invoice", "Date", "Customer", "Branch", "SKU", "Item", "Qty", "Unit price", "Line total", ...(owner ? ["Cost (vendor parts)", "Sale margin", "Supplier commission (expected)"] : [])],
+      ...report.invoices.map((i) => [i.invoiceNumber, dayOf(i.date), i.customerName, i.branchName, i.sku, i.itemName, i.quantity, i.unitPrice, i.lineTotal, ...(owner ? [i.cost, i.profit, i.commission] : [])]),
     ])
   }
   const base = "/dashboard/reports/parts-sales"
@@ -58,7 +54,7 @@ export function PartsSalesReportView({ report }: { report: PartsSalesReport }) {
     <div className="space-y-6">
       <ReportHeader
         title="Parts & accessories sales"
-        description={owner ? "What was sold, the revenue, cost and profit. Cancelled sales are left out." : "What was sold and the revenue. Cancelled sales are left out."}
+        description={owner ? "What was sold and the revenue. Parts from outside vendors earn a sale margin (price minus cost); parts from commission suppliers earn the supplier commission instead. Cancelled sales are left out." : "What was sold and the revenue. Cancelled sales are left out."}
         period={`Period: ${report.from} to ${report.to}`}
         onCsv={exportCsv}
       />
@@ -94,15 +90,16 @@ export function PartsSalesReportView({ report }: { report: PartsSalesReport }) {
                 <TableHead>Category</TableHead>
                 <TableHead className="text-right">Qty</TableHead>
                 <TableHead className="text-right">Revenue</TableHead>
-                {owner && <TableHead className="text-right">Cost</TableHead>}
-                {owner && <TableHead className="text-right">Profit</TableHead>}
-                {owner && <TableHead className="text-right">Margin</TableHead>}
+                {owner && <TableHead className="text-right">Cost (vendor)</TableHead>}
+                {owner && <TableHead className="text-right">Sale margin</TableHead>}
+                {owner && <TableHead className="text-right">Margin %</TableHead>}
+                {owner && <TableHead className="text-right">Supplier commission (expected)</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {report.rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={owner ? 9 : 6} className="py-6 text-center text-muted-foreground">
+                  <TableCell colSpan={owner ? 10 : 6} className="py-6 text-center text-muted-foreground">
                     Nothing sold in this period.
                   </TableCell>
                 </TableRow>
@@ -118,6 +115,7 @@ export function PartsSalesReportView({ report }: { report: PartsSalesReport }) {
                   {owner && <TableCell className="text-right tabular-nums">{money(r.cost)}</TableCell>}
                   {owner && <TableCell className="text-right tabular-nums">{money(r.profit)}</TableCell>}
                   {owner && <TableCell className="text-right tabular-nums">{pct(r.marginPercent)}</TableCell>}
+                  {owner && <TableCell className="text-right tabular-nums">{money(r.commission)}</TableCell>}
                 </TableRow>
               ))}
             </TableBody>
@@ -142,7 +140,8 @@ export function PartsSalesReportView({ report }: { report: PartsSalesReport }) {
                 <TableHead className="text-right">Qty</TableHead>
                 <TableHead className="text-right">Unit price</TableHead>
                 <TableHead className="text-right">Line total</TableHead>
-                {owner && <TableHead className="text-right">Profit</TableHead>}
+                {owner && <TableHead className="text-right">Sale margin</TableHead>}
+                {owner && <TableHead className="text-right">Supplier commission (expected)</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -163,6 +162,7 @@ export function PartsSalesReportView({ report }: { report: PartsSalesReport }) {
                   <TableCell className="text-right tabular-nums">{formatLKR(i.unitPrice)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatLKR(i.lineTotal)}</TableCell>
                   {owner && <TableCell className="text-right tabular-nums">{money(i.profit)}</TableCell>}
+                  {owner && <TableCell className="text-right tabular-nums">{money(i.commission)}</TableCell>}
                 </TableRow>
               ))}
             </TableBody>

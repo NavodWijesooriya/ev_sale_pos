@@ -17,6 +17,7 @@ import { parseDateKey } from "@/lib/dates"
 import {
   PART_KINDS,
   addDaysKey,
+  commissionOf,
   effectiveMargin,
   payableStatus,
   priceLine,
@@ -27,6 +28,7 @@ import {
   type OrgPartsDefaults,
   type PartKind,
   type PayableStatus,
+  type PartsCommissionBasisKey,
   type PartsMarginRuleKey,
   type SupplierKindKey,
 } from "@/lib/parts"
@@ -51,8 +53,8 @@ function revalidateGrn(kind: PartKind) {
 }
 
 export async function loadOrgPartsDefaults(client: Prisma.TransactionClient | typeof prisma, organizationId: string): Promise<OrgPartsDefaults> {
-  const org = await client.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { partsCreditDays: true, partsMarginPercent: true, partsMarginRule: true } })
-  return { creditDays: org.partsCreditDays, percent: org.partsMarginPercent, rule: org.partsMarginRule }
+  const org = await client.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { partsCreditDays: true, partsMarginPercent: true, partsMarginRule: true, partsCommissionBasis: true } })
+  return { creditDays: org.partsCreditDays, percent: org.partsMarginPercent, rule: org.partsMarginRule, basis: org.partsCommissionBasis }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -67,6 +69,7 @@ export interface GrnFormSupplier {
   creditDays: number
   /** owner only */
   percent: number | null
+  basis: PartsCommissionBasisKey
 }
 
 export interface GrnFormData {
@@ -95,8 +98,8 @@ export async function getGrnFormData(kind: PartKind): Promise<GrnFormData> {
     branches,
     defaultBranchId: restricted ? (user.branchId as string) : (branches[0]?.id ?? null),
     suppliers: suppliers.map((s) => {
-      const m = effectiveMargin({ partsMarginRule: s.partsMarginRule, partsMarginPercent: s.partsMarginPercent, creditDays: s.creditDays }, defaults)
-      return { id: s.id, name: s.name, kind: s.kind as SupplierKindKey, rule: m.rule, creditDays: m.creditDays, percent: owner ? m.percent : null }
+      const m = effectiveMargin({ partsMarginRule: s.partsMarginRule, partsMarginPercent: s.partsMarginPercent, creditDays: s.creditDays, partsCommissionBasis: s.partsCommissionBasis }, defaults)
+      return { id: s.id, name: s.name, kind: s.kind as SupplierKindKey, rule: m.rule, creditDays: m.creditDays, percent: owner ? m.percent : null, basis: m.basis }
     }),
     vendors,
     items,
@@ -126,9 +129,9 @@ export async function markSupplierSellsParts(supplierId: string): Promise<{ succ
       })
       return updated
     })
-    const m = effectiveMargin({ partsMarginRule: supplier.partsMarginRule, partsMarginPercent: supplier.partsMarginPercent, creditDays: supplier.creditDays }, defaults)
+    const m = effectiveMargin({ partsMarginRule: supplier.partsMarginRule, partsMarginPercent: supplier.partsMarginPercent, creditDays: supplier.creditDays, partsCommissionBasis: supplier.partsCommissionBasis }, defaults)
     revalidatePath("/dashboard/suppliers/list")
-    return { success: true, supplier: { id: supplier.id, name: supplier.name, kind: supplier.kind as SupplierKindKey, rule: m.rule, creditDays: m.creditDays, percent: isOwner(user) ? m.percent : null } }
+    return { success: true, supplier: { id: supplier.id, name: supplier.name, kind: supplier.kind as SupplierKindKey, rule: m.rule, creditDays: m.creditDays, percent: isOwner(user) ? m.percent : null, basis: m.basis } }
   } catch (error) {
     return failure("markSupplierSellsParts", error)
   }
@@ -143,6 +146,8 @@ const lineSchema = z.object({
   quantity: z.number({ error: "Enter the quantity." }).int("Quantity must be a whole number.").positive("Quantity must be greater than zero.").max(1_000_000),
   listPrice: z.number().finite().positive("List price must be greater than zero.").max(1_000_000_000).nullish(),
   unitCost: z.number().finite().min(0, "Unit cost cannot be negative.").max(1_000_000_000).nullish(),
+  /** Outside vendors: the selling price entered on the line (suppliers on a rule work it out). */
+  sellingPrice: z.number().finite().min(0, "Selling price cannot be negative.").max(1_000_000_000).nullish(),
 })
 
 const createSchema = z
@@ -156,7 +161,7 @@ const createSchema = z
     paymentMode: z.enum(["CREDIT", "PAID_NOW"]),
     paidMethod: z.enum(["Cash", "BankTransfer", "CHEQUE"]).optional(),
     paidReference: z.string().trim().max(80).nullish(),
-    updateSellingPrice: z.boolean().default(false),
+    updateSellingPrice: z.boolean().default(true),
     note: z.string().trim().max(300).nullish(),
     lines: z.array(lineSchema).min(1, "Add at least one item.").max(200),
   })
@@ -193,13 +198,15 @@ export async function createPartsGrn(input: CreatePartsGrnInput): Promise<{ succ
       let vendorId: string | null = null
       let sourceName: string
       let margin: MarginSetting | null = null
+      let basis: PartsCommissionBasisKey = defaults.basis
       let creditDays = defaults.creditDays
       if (data.sourceType === "SUPPLIER") {
         const supplier = await tx.supplier.findFirst({ where: { id: data.sourceId, organizationId } })
         if (!supplier) throw new Error("Supplier not found.")
         if ((supplier.kind as SupplierKindKey) === "BIKES") throw new Error(`${supplier.name} is a bike supplier. Set its type to Parts or Bikes + parts first.`)
-        const eff = effectiveMargin({ partsMarginRule: supplier.partsMarginRule, partsMarginPercent: supplier.partsMarginPercent, creditDays: supplier.creditDays }, defaults)
+        const eff = effectiveMargin({ partsMarginRule: supplier.partsMarginRule, partsMarginPercent: supplier.partsMarginPercent, creditDays: supplier.creditDays, partsCommissionBasis: supplier.partsCommissionBasis }, defaults)
         margin = { rule: eff.rule, percent: eff.percent }
+        basis = eff.basis
         creditDays = eff.creditDays
         supplierId = supplier.id
         sourceName = supplier.name
@@ -218,7 +225,7 @@ export async function createPartsGrn(input: CreatePartsGrnInput): Promise<{ succ
       const priced = data.lines.map((line) => {
         const item = byId.get(line.itemId)!
         try {
-          const p = priceLine({ margin, listPrice: line.listPrice, unitCost: line.unitCost, currentPrice: item.price })
+          const p = priceLine({ margin, listPrice: line.listPrice, unitCost: line.unitCost, currentPrice: item.price, sellingPrice: line.sellingPrice })
           return { line, item, ...p, lineTotal: round2(line.quantity * p.unitCost) }
         } catch (error) {
           throw new Error(`${item.name}: ${error instanceof Error ? error.message : "check the prices."}`)
@@ -227,6 +234,8 @@ export async function createPartsGrn(input: CreatePartsGrnInput): Promise<{ succ
       const total = round2(priced.reduce((sum, p) => sum + p.lineTotal, 0))
       const dueDate = data.paymentMode === "CREDIT" ? day(addDaysKey(data.grnDate, creditDays)) : null
       const grnNumber = await nextGrnNumber(tx, organizationId, data.kind)
+      // SUPPLIER_COMMISSION: the commission % and basis in force today are kept on every line, so later settings never change them.
+      const commission = commissionOf(margin, basis)
 
       const grn = await tx.partsGrn.create({
         data: {
@@ -255,6 +264,8 @@ export async function createPartsGrn(input: CreatePartsGrnInput): Promise<{ succ
               unitCost: p.unitCost,
               sellingPrice: p.suggestedSelling,
               updatedPrice: data.updateSellingPrice && p.suggestedSelling > 0 && Math.abs(p.suggestedSelling - p.item.price) > 0.004,
+              commissionPercent: commission?.percent ?? null,
+              commissionBasis: commission?.basis ?? null,
             })),
           },
         },
@@ -289,7 +300,7 @@ export async function createPartsGrn(input: CreatePartsGrnInput): Promise<{ succ
         entityType: "PartsGrn",
         entityId: grn.id,
         branchId,
-        description: `${grnNumber}: ${priced.length} line(s) from ${sourceName}, total ${total}, ${data.paymentMode === "CREDIT" ? `on credit due ${dayKey(dueDate!)}` : `paid now by ${data.paidMethod}`}`,
+        description: `${grnNumber}: ${priced.length} line(s) from ${sourceName}, total ${total}, ${data.paymentMode === "CREDIT" ? `on credit due ${dayKey(dueDate!)}` : `paid now by ${data.paidMethod}`}${commission ? `, supplier commission ${commission.percent}% on ${commission.basis === "SOLD" ? "parts sold" : "parts purchased"}` : ""}`,
       })
       return { id: grn.id, grnNumber }
     })
@@ -482,6 +493,9 @@ export async function voidPartsGrn(input: z.input<typeof voidSchema>): Promise<{
       })
       if (!grn) throw new Error("GRN not found.")
       if (grn.payments.length > 0) throw new Error("This GRN has payments. Void its payments (or the cheque) first.")
+      // Units already sold from this GRN count towards supplier commission: those sales must be cancelled first.
+      const sold = await tx.partSaleAllocation.count({ where: { grnLineId: { in: grn.lines.map((l) => l.id) }, active: true } })
+      if (sold > 0) throw new Error("Some of the parts on this GRN were already sold. Cancel those sales first.")
       await lockItems(tx, user.organizationId, grn.lines.map((l) => l.itemId))
       const flipped = await tx.partsGrn.updateMany({ where: { id: grn.id, status: "ACTIVE" }, data: { status: "VOIDED", voidReason: data.reason, voidedAt: new Date(), voidedByName: user.name } })
       if (flipped.count !== 1) throw new Error("This GRN is already voided.")

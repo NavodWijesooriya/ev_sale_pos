@@ -1,5 +1,6 @@
 import { Prisma, type PartItemType } from "@prisma/client"
 import type { AuthorizedUser } from "@/lib/authorize"
+import { pickLots, releaseAllocations, saveAllocations } from "@/lib/parts-lots-server"
 import { changeStock, lockItems } from "@/lib/parts-stock-server"
 import { hasPermission } from "@/lib/permissions"
 import { isDiscountedLine, lineTotalOf, netUnitPrice, partLinesSchema, PART_LINE_NET_TOLERANCE, type PartLineInput } from "@/lib/parts-sale"
@@ -119,25 +120,33 @@ export async function commitPartLines(
       actor: { id: user.id, name: user.name },
     })
   }
-  await tx.partSaleLine.createMany({
-    data: plan.lines.map((line) => ({
-      organizationId,
-      branchId: plan.branchId,
-      saleId: "saleId" in ref ? ref.saleId : null,
-      partsSaleId: "partsSaleId" in ref ? ref.partsSaleId : null,
-      itemId: line.itemId,
-      itemName: line.itemName,
-      sku: line.sku,
-      itemType: line.itemType,
-      categoryName: line.categoryName,
-      quantity: line.quantity,
-      unitCost: line.unitCost,
-      listPrice: line.listPrice,
-      unitPrice: line.unitPrice,
-      discount: line.discount,
-      lineTotal: line.lineTotal,
-    })),
-  })
+  // One row at a time: each line then matches its units to GRN lots (FIFO) so we know which supplier it came from.
+  const now = new Date()
+  for (const line of plan.lines) {
+    const saved = await tx.partSaleLine.create({
+      data: {
+        organizationId,
+        branchId: plan.branchId,
+        saleId: "saleId" in ref ? ref.saleId : null,
+        partsSaleId: "partsSaleId" in ref ? ref.partsSaleId : null,
+        itemId: line.itemId,
+        itemName: line.itemName,
+        sku: line.sku,
+        itemType: line.itemType,
+        categoryName: line.categoryName,
+        quantity: line.quantity,
+        unitCost: line.unitCost,
+        listPrice: line.listPrice,
+        unitPrice: line.unitPrice,
+        discount: line.discount,
+        lineTotal: line.lineTotal,
+        createdAt: now,
+      },
+      select: { id: true },
+    })
+    const slices = await pickLots(tx, organizationId, line.itemId, line.quantity)
+    await saveAllocations(tx, { organizationId, saleLineId: saved.id, itemType: line.itemType, lineTotal: line.lineTotal, lineQuantity: line.quantity, soldAt: now, slices })
+  }
 }
 
 /** Puts the parts of a cancelled sale back into the branch they were sold from ("sale cancelled" movement). */
@@ -166,5 +175,7 @@ export async function returnPartLines(
       actor: { id: user.id, name: user.name },
     })
   }
+  // The units go back to their GRN lots; supplier commission on them is no longer expected.
+  await releaseAllocations(tx, lines.map((l) => l.id))
   return { count: lines.length, summary: lines.map((l) => `${l.quantity} x ${l.sku}`).join(", ") }
 }

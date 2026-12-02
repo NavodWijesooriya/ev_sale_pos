@@ -37,30 +37,33 @@ export function IncomeReportView({ report }: { report: IncomeReport }) {
 
   const lines: Array<{ key: string; label: string; note: string; value: IncomeAmounts | null }> = [
     { key: "supplier", label: "Supplier commission", note: report.supplierIncluded ? "Monthly target commission (whole months in the range)" : "Left out: it is not split by branch", value: report.totals.supplier },
+    { key: "parts-commission", label: "Parts commission from suppliers", note: report.supplierIncluded ? "Monthly commission on parts and accessories bought from suppliers (expected from the parts sold or purchased; received = what the suppliers paid)" : "Left out: it is not split by branch", value: report.totals.partsCommission },
     { key: "finance", label: "Finance commission", note: "From finance companies, by sale date", value: report.totals.finance },
     { key: "insurance", label: "Insurance commission", note: "From insurance companies, by sale date", value: report.totals.insurance },
-    { key: "spare-parts", label: "Spare parts profit", note: "Selling price minus cost on parts sold (cancelled sales left out)", value: report.totals.sparePartsProfit },
-    { key: "accessories", label: "Accessories profit", note: "Selling price minus cost on accessories sold", value: report.totals.accessoriesProfit },
+    { key: "spare-parts", label: "Spare parts sale profit", note: "Selling price minus cost on parts from outside vendors (supplier parts earn the commission above; cancelled sales left out)", value: report.totals.sparePartsProfit },
+    { key: "accessories", label: "Accessories sale profit", note: "Selling price minus cost on accessories from outside vendors", value: report.totals.accessoriesProfit },
     { key: "service-labour", label: "Service labour income", note: "Labour charged on completed service jobs", value: report.totals.serviceLabour },
   ]
 
   function exportCsv() {
     downloadCsv(`income_${report.from}_to_${report.to}.csv`, [
-      ["Section", "Month / Invoice", "Date", "Customer", "Branch", "Supplier expected", "Supplier received", "Finance expected", "Finance received", "Insurance expected", "Insurance received", "Total expected", "Total received", "Spare parts profit", "Accessories profit", "Service labour"],
+      ["Section", "Month / Invoice", "Date", "Customer", "Branch", "Supplier expected", "Supplier received", "Parts commission expected", "Parts commission received", "Finance expected", "Finance received", "Insurance expected", "Insurance received", "Total expected", "Total received", "Spare parts profit", "Accessories profit", "Service labour"],
       ...report.months.map((m) => [
         "Month", m.month, "", "", "",
         m.supplier?.expected ?? "", m.supplier?.received ?? "",
+        m.partsCommission?.expected ?? "", m.partsCommission?.received ?? "",
         m.finance.expected, m.finance.received, m.insurance.expected, m.insurance.received,
         m.total.expected, m.total.received,
         m.sparePartsProfit.expected, m.accessoriesProfit.expected, m.serviceLabour.expected,
       ]),
       ["Total", `${report.from} to ${report.to}`, "", "", "",
         report.totals.supplier?.expected ?? "", report.totals.supplier?.received ?? "",
+        report.totals.partsCommission?.expected ?? "", report.totals.partsCommission?.received ?? "",
         report.totals.finance.expected, report.totals.finance.received, report.totals.insurance.expected, report.totals.insurance.received,
         report.totals.total.expected, report.totals.total.received,
         report.totals.sparePartsProfit.expected, report.totals.accessoriesProfit.expected, report.totals.serviceLabour.expected],
       ...report.sales.map((s) => [
-        "Sale", s.invoiceNumber, day(s.saleDate), s.customerName, s.branchName, "", "",
+        "Sale", s.invoiceNumber, day(s.saleDate), s.customerName, s.branchName, "", "", "", "",
         s.finance.expected, s.finance.received, s.insurance.expected, s.insurance.received,
         s.finance.expected + s.insurance.expected, s.finance.received + s.insurance.received, "", "", "",
       ]),
@@ -161,6 +164,7 @@ export function IncomeReportView({ report }: { report: IncomeReport }) {
               <TableRow>
                 <TableHead>Month</TableHead>
                 <TableHead className="text-right">Supplier</TableHead>
+                <TableHead className="text-right">Parts commission</TableHead>
                 <TableHead className="text-right">Finance</TableHead>
                 <TableHead className="text-right">Insurance</TableHead>
                 <TableHead className="text-right">Spare parts</TableHead>
@@ -171,12 +175,13 @@ export function IncomeReportView({ report }: { report: IncomeReport }) {
             </TableHeader>
             <TableBody>
               {report.months.length === 0 && (
-                <TableRow><TableCell colSpan={8} className="py-6 text-center text-muted-foreground">No income in this period.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="py-6 text-center text-muted-foreground">No income in this period.</TableCell></TableRow>
               )}
               {report.months.map((m) => (
                 <TableRow key={m.month} data-testid="income-month-row">
                   <TableCell className="font-medium">{m.monthLabel}</TableCell>
                   <TableCell><Pair value={m.supplier} /></TableCell>
+                  <TableCell><Pair value={m.partsCommission} /></TableCell>
                   <TableCell><Pair value={m.finance} /></TableCell>
                   <TableCell><Pair value={m.insurance} /></TableCell>
                   <TableCell className="text-right">{formatLKR(m.sparePartsProfit.expected)}</TableCell>

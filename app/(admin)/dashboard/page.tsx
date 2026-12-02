@@ -4,6 +4,7 @@ import { VehicleStatus } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { branchFilter, hasPermission, isOwner } from "@/lib/permissions"
 import { getSupplierCommissionPending } from "@/app/actions/supplier-commission"
+import { getPartsCommissionPending } from "@/app/actions/parts-commission"
 import { getPartsLowStockSummary } from "@/app/actions/parts-stock"
 import { getPartsDashboardStats } from "@/app/actions/parts-reports"
 import { EPSILON, isFinanceSale } from "@/lib/finance-receivables"
@@ -154,6 +155,7 @@ export default async function DashboardPage() {
     : null
   // Supplier target commission still to receive: dealership income, owner only.
   const commissionPending = isOwner(dealershipUser) ? await getSupplierCommissionPending() : null
+  const partsCommissionPending = isOwner(dealershipUser) ? await getPartsCommissionPending() : null
   // Spare parts / accessories at or below their reorder level (null when the viewer manages no parts).
   const partsLow = await getPartsLowStockSummary()
   // Spare parts, accessories and service income: owner only.
@@ -293,6 +295,24 @@ export default async function DashboardPage() {
             iconColor: "text-violet-500",
             bgColor: "bg-violet-500/10 border-violet-500/20",
             href: "/dashboard/suppliers/commission",
+          },
+        ]
+      : []),
+    ...(partsCommissionPending
+      ? [
+          {
+            title: "Parts commission pending",
+            value: formatLKR(partsCommissionPending.pending + partsCommissionPending.thisMonth),
+            change:
+              partsCommissionPending.pending + partsCommissionPending.thisMonth <= 0
+                ? "Nothing waiting from suppliers for parts"
+                : partsCommissionPending.pending > 0
+                  ? `${formatLKR(partsCommissionPending.pending)} is for months that have ended`
+                  : "All of it is for this month, which is still open",
+            icon: Coins,
+            iconColor: "text-violet-500",
+            bgColor: "bg-violet-500/10 border-violet-500/20",
+            href: "/dashboard/suppliers/commission?tab=parts",
           },
         ]
       : []),

@@ -8,7 +8,7 @@ import { z } from "zod"
 import { recordAudit } from "@/lib/audit"
 import { requireAnyPermission, requireOwner, requirePermission } from "@/lib/authorize"
 import { parseDateKey } from "@/lib/dates"
-import { round2, type PartsMarginRuleKey } from "@/lib/parts"
+import { round2, type PartsCommissionBasisKey, type PartsMarginRuleKey } from "@/lib/parts"
 import { isBranchRestricted } from "@/lib/permissions"
 import { prisma } from "@/lib/prisma"
 
@@ -158,18 +158,20 @@ export interface PartsDefaults {
   creditDays: number
   marginPercent: number
   marginRule: PartsMarginRuleKey
+  commissionBasis: PartsCommissionBasisKey
 }
 
 export async function getPartsDefaults(): Promise<PartsDefaults> {
   const user = await requireOwner()
-  const org = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId }, select: { partsCreditDays: true, partsMarginPercent: true, partsMarginRule: true } })
-  return { creditDays: org.partsCreditDays, marginPercent: org.partsMarginPercent, marginRule: org.partsMarginRule }
+  const org = await prisma.organization.findUniqueOrThrow({ where: { id: user.organizationId }, select: { partsCreditDays: true, partsMarginPercent: true, partsMarginRule: true, partsCommissionBasis: true } })
+  return { creditDays: org.partsCreditDays, marginPercent: org.partsMarginPercent, marginRule: org.partsMarginRule, commissionBasis: org.partsCommissionBasis }
 }
 
 const defaultsSchema = z.object({
   creditDays: z.number({ error: "Enter the credit days." }).int("Credit days must be a whole number.").min(0).max(365),
   marginPercent: z.number({ error: "Enter the margin." }).finite().min(0, "Margin cannot be negative.").max(95, "Margin must be below 95%."),
-  marginRule: z.enum(["DISCOUNT_OFF_LIST", "MARKUP_ON_COST"]),
+  marginRule: z.enum(["SUPPLIER_COMMISSION", "MARKUP_ON_COST"]),
+  commissionBasis: z.enum(["SOLD", "PURCHASED"]),
 })
 
 export async function savePartsDefaults(input: z.input<typeof defaultsSchema>): Promise<{ success: boolean; message: string }> {
@@ -177,8 +179,8 @@ export async function savePartsDefaults(input: z.input<typeof defaultsSchema>): 
     const owner = await requireOwner()
     const data = defaultsSchema.parse(input)
     await prisma.$transaction(async (tx) => {
-      await tx.organization.update({ where: { id: owner.organizationId }, data: { partsCreditDays: data.creditDays, partsMarginPercent: data.marginPercent, partsMarginRule: data.marginRule } })
-      await recordAudit(tx, { id: owner.id, name: owner.name, organizationId: owner.organizationId, branchId: owner.branchId }, { action: "PARTS_SETTINGS_CHANGED", entityType: "Organization", entityId: owner.organizationId, description: `Parts defaults: ${data.creditDays} credit days, ${data.marginPercent}% ${data.marginRule}` })
+      await tx.organization.update({ where: { id: owner.organizationId }, data: { partsCreditDays: data.creditDays, partsMarginPercent: data.marginPercent, partsMarginRule: data.marginRule, partsCommissionBasis: data.commissionBasis } })
+      await recordAudit(tx, { id: owner.id, name: owner.name, organizationId: owner.organizationId, branchId: owner.branchId }, { action: "PARTS_SETTINGS_CHANGED", entityType: "Organization", entityId: owner.organizationId, description: `Parts defaults: ${data.creditDays} credit days, ${data.marginPercent}% ${data.marginRule}, commission on ${data.commissionBasis === "SOLD" ? "parts sold" : "parts purchased"}` })
     })
     revalidatePath("/dashboard/settings/parts")
     return { success: true, message: "Defaults saved. They apply to new GRNs." }
