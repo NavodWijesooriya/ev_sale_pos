@@ -5,8 +5,10 @@ import { z } from "zod"
 import { requireOwner } from "@/lib/authorize"
 import { prisma } from "@/lib/prisma"
 import {
+  DEFAULT_HERO_INTERVAL_SECONDS,
   MAX_GALLERY_IMAGES,
   parseHeroSlides,
+  parseSectionImages,
   parseSocialLinks,
   parseSpotlight,
   parseWhyUs,
@@ -79,6 +81,8 @@ export async function getWebsiteSettings(): Promise<WebsiteSettingsData> {
       spotlight: parseSpotlight(s?.spotlight),
       whyUs: parseWhyUs(s?.whyUs),
       socialLinks: parseSocialLinks(s?.socialLinks),
+      sectionImages: parseSectionImages(s?.sectionImages),
+      heroIntervalSeconds: s?.heroIntervalSeconds ?? DEFAULT_HERO_INTERVAL_SECONDS,
       emiRatePercent: s?.emiRatePercent ?? 12,
       emiTermMonths: s?.emiTermMonths ?? 48,
     },
@@ -115,7 +119,7 @@ export async function saveWebsiteContent(input: { logoUrl: string; content: Stor
     const content = storefrontContentSchema.parse(input.content)
     const logoUrl = z.string().trim().max(600).parse(input.logoUrl)
 
-    const images = [logoUrl, content.spotlight.imageUrl, ...content.heroSlides.flatMap((s) => [s.imageUrl, s.mobileImageUrl])]
+    const images = [logoUrl, content.spotlight.imageUrl, content.sectionImages.whyUs.url, content.sectionImages.showroom.url, ...content.heroSlides.flatMap((s) => [s.imageUrl, s.mobileImageUrl])]
     if (images.some((url) => !isOwnImage(owner.organizationId, url))) {
       return { success: false, error: "One of the images was not uploaded through this dashboard. Please upload it again." }
     }
@@ -127,6 +131,8 @@ export async function saveWebsiteContent(input: { logoUrl: string; content: Stor
       spotlight: content.spotlight,
       whyUs: content.whyUs,
       socialLinks: content.socialLinks,
+      sectionImages: content.sectionImages,
+      heroIntervalSeconds: Math.round(content.heroIntervalSeconds),
       emiRatePercent: content.emiRatePercent,
       emiTermMonths: content.emiTermMonths,
     }

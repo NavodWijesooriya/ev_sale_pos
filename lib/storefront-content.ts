@@ -7,6 +7,10 @@ import { z } from "zod"
  */
 
 export const MAX_HERO_SLIDES = 6
+/** How long each hero slide stays on screen unless the owner changes it in Settings → Website. */
+export const DEFAULT_HERO_INTERVAL_SECONDS = 4
+export const MIN_HERO_INTERVAL_SECONDS = 2
+export const MAX_HERO_INTERVAL_SECONDS = 20
 export const MAX_WHY_US = 4
 export const MAX_GALLERY_IMAGES = 8
 
@@ -27,6 +31,11 @@ export const heroSlideSchema = z.object({
   id: z.string().min(1).max(60),
   imageUrl,
   mobileImageUrl: imageUrl,
+  /** Describes the scene for screen readers (not shown). */
+  alt: text(160).default(""),
+  /** Where the subject sits in the photo (percent from the left / top), used when a screen shape forces a crop. */
+  focalX: z.number().min(0).max(100).default(50),
+  focalY: z.number().min(0).max(100).default(50),
   headline: text(90),
   subline: text(200),
   cta1Label: text(30),
@@ -39,6 +48,7 @@ export type HeroSlide = z.infer<typeof heroSlideSchema>
 export const spotlightSchema = z.object({
   enabled: z.boolean(),
   imageUrl,
+  imageAlt: text(160).default(""),
   /** A direct link to a short looping .mp4 / .webm (optional). When set it plays muted instead of the image. */
   videoUrl: z.string().trim().max(600).refine((v) => v === "" || /^https:\/\/\S+\.(mp4|webm)(\?\S*)?$/i.test(v), "Use a direct https link to an .mp4 or .webm file"),
   headline: text(90),
@@ -67,13 +77,25 @@ export type SocialLinks = z.infer<typeof socialLinksSchema>
 
 export const accentColorSchema = z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, "Pick a colour")
 
+const sectionImageSchema = z.object({ url: imageUrl, alt: text(160).default("") })
+export const sectionImagesSchema = z.object({ whyUs: sectionImageSchema, showroom: sectionImageSchema })
+export type SectionImages = z.infer<typeof sectionImagesSchema>
+export const EMPTY_SECTION_IMAGES: SectionImages = { whyUs: { url: "", alt: "" }, showroom: { url: "", alt: "" } }
+
+export function parseSectionImages(value: unknown): SectionImages {
+  const result = sectionImagesSchema.safeParse(value)
+  return result.success ? result.data : EMPTY_SECTION_IMAGES
+}
+
 export const storefrontContentSchema = z.object({
+  sectionImages: sectionImagesSchema,
   accentColor: accentColorSchema,
   tagline: text(160),
   heroSlides: z.array(heroSlideSchema).max(MAX_HERO_SLIDES),
   spotlight: spotlightSchema,
   whyUs: z.array(whyUsPointSchema).max(MAX_WHY_US),
   socialLinks: socialLinksSchema,
+  heroIntervalSeconds: z.number().min(MIN_HERO_INTERVAL_SECONDS).max(MAX_HERO_INTERVAL_SECONDS),
   emiRatePercent: z.number().min(0).max(60),
   emiTermMonths: z.number().int().min(6).max(120),
 })
@@ -84,6 +106,7 @@ export const DEFAULT_ACCENT = "#0f766e"
 export const DEFAULT_SPOTLIGHT: Spotlight = {
   enabled: false,
   imageUrl: "",
+  imageAlt: "",
   videoUrl: "",
   headline: "",
   text: "",
@@ -120,7 +143,8 @@ export function parseWhyUs(value: unknown): WhyUsPoint[] {
     const parsed = whyUsPointSchema.safeParse(item)
     return parsed.success ? [parsed.data] : []
   })
-  return points.length > 0 || value.length === 0 ? points.slice(0, MAX_WHY_US) : DEFAULT_WHY_US
+  // An empty list means "never set up" (the column default), so show the standard points rather than hide the section.
+  return points.length > 0 ? points.slice(0, MAX_WHY_US) : DEFAULT_WHY_US
 }
 
 export function parseSpotlight(value: unknown): Spotlight {

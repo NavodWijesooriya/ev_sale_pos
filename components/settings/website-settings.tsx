@@ -21,7 +21,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import {
   MAX_GALLERY_IMAGES,
+  MAX_HERO_INTERVAL_SECONDS,
   MAX_HERO_SLIDES,
+  MIN_HERO_INTERVAL_SECONDS,
   MAX_WHY_US,
   WHY_US_ICONS,
   estimateMonthlyInstalment,
@@ -179,6 +181,13 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
           <p className="text-sm text-muted-foreground">
             Full-width slides at the top of your site (up to {MAX_HERO_SLIDES}). Use a wide photo for desktop (about 2400 x 1200) and a tall one for phones (about 1000 x 1400). Large photos are compressed when uploaded. Until you add a slide a neutral placeholder is shown.
           </p>
+          <Card>
+            <CardContent className="grid gap-4 pt-6 sm:grid-cols-[14rem_1fr] sm:items-end">
+              <Field label="Seconds per slide" hint={`${MIN_HERO_INTERVAL_SECONDS} to ${MAX_HERO_INTERVAL_SECONDS}. Slides fade over 0.6 seconds and pause while a visitor hovers.`}>
+                <Input type="number" min={MIN_HERO_INTERVAL_SECONDS} max={MAX_HERO_INTERVAL_SECONDS} step={1} value={content.heroIntervalSeconds} onChange={(e) => patch({ heroIntervalSeconds: Number(e.target.value) })} />
+              </Field>
+            </CardContent>
+          </Card>
           {content.heroSlides.map((slide, i) => (
             <Card key={slide.id}>
               <CardHeader className="flex-row items-center justify-between space-y-0">
@@ -193,6 +202,11 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
                 <div className="grid gap-4 md:grid-cols-2">
                   <ImageUploader type="website" recordId={`hero-${slide.id}`} value={slide.imageUrl} onChange={(url) => setSlide(i, { imageUrl: url })} label="Desktop image" helperText="" />
                   <ImageUploader type="website" recordId={`hero-m-${slide.id}`} value={slide.mobileImageUrl} onChange={(url) => setSlide(i, { mobileImageUrl: url })} label="Mobile image (optional)" helperText="If empty, the desktop image is used on phones." />
+                </div>
+                <Field label="Image description (alt text)" hint="Describe the scene for people using screen readers, e.g. a rider on a coastal road at sunset."><Input value={slide.alt} maxLength={160} onChange={(e) => setSlide(i, { alt: e.target.value })} /></Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Vehicle position, left to right (%)" hint="0 = left edge, 100 = right edge. Keeps the vehicle in view on screens that crop the photo."><Input type="number" min={0} max={100} value={slide.focalX} onChange={(e) => setSlide(i, { focalX: Math.min(100, Math.max(0, Number(e.target.value))) })} /></Field>
+                  <Field label="Vehicle position, top to bottom (%)"><Input type="number" min={0} max={100} value={slide.focalY} onChange={(e) => setSlide(i, { focalY: Math.min(100, Math.max(0, Number(e.target.value))) })} /></Field>
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">
                   <Field label="Headline"><Input value={slide.headline} maxLength={90} onChange={(e) => setSlide(i, { headline: e.target.value })} /></Field>
@@ -210,7 +224,7 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
             variant="outline"
             className="gap-2"
             disabled={content.heroSlides.length >= MAX_HERO_SLIDES}
-            onClick={() => patch({ heroSlides: [...content.heroSlides, { id: newId(), imageUrl: "", mobileImageUrl: "", headline: "", subline: "", cta1Label: "Book a test ride", cta1Href: "", cta2Label: "", cta2Href: "" }] })}
+            onClick={() => patch({ heroSlides: [...content.heroSlides, { id: newId(), imageUrl: "", mobileImageUrl: "", alt: "", focalX: 50, focalY: 50, headline: "", subline: "", cta1Label: "Book a test ride", cta1Href: "", cta2Label: "", cta2Href: "" }] })}
           >
             <Plus className="size-4" /> Add slide
           </Button>
@@ -228,6 +242,7 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
             </CardHeader>
             <CardContent className="space-y-4">
               <ImageUploader type="website" recordId="spotlight" value={content.spotlight.imageUrl} onChange={(url) => patch({ spotlight: { ...content.spotlight, imageUrl: url } })} label="Spotlight image" helperText="" />
+              <Field label="Image description (alt text)"><Input value={content.spotlight.imageAlt} maxLength={160} onChange={(e) => patch({ spotlight: { ...content.spotlight, imageAlt: e.target.value } })} /></Field>
               <Field label="Looping video link (optional)" hint="A direct https link to a short .mp4 or .webm. It plays muted; the image is its poster.">
                 <Input value={content.spotlight.videoUrl} placeholder="https://.../clip.mp4" onChange={(e) => patch({ spotlight: { ...content.spotlight, videoUrl: e.target.value } })} />
               </Field>
@@ -237,6 +252,21 @@ export function WebsiteSettings({ initial }: { initial: WebsiteSettingsData }) {
                 <Field label="Text"><Textarea rows={3} value={content.spotlight.text} maxLength={400} onChange={(e) => patch({ spotlight: { ...content.spotlight, text: e.target.value } })} /></Field>
                 <Field label="Button link"><Input value={content.spotlight.ctaHref} placeholder="#models" onChange={(e) => patch({ spotlight: { ...content.spotlight, ctaHref: e.target.value } })} /></Field>
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Section photos</CardTitle>
+              <CardDescription>A wide photo shown under the heading of the &quot;Why buy from us&quot; and &quot;Our showrooms&quot; sections. Leave empty to hide.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-6 md:grid-cols-2">
+              {([["whyUs", "Why buy from us photo"], ["showroom", "Showrooms photo"]] as const).map(([key, label]) => (
+                <div key={key} className="space-y-3">
+                  <ImageUploader type="website" recordId={`section-${key}`} value={content.sectionImages[key].url} onChange={(url) => patch({ sectionImages: { ...content.sectionImages, [key]: { ...content.sectionImages[key], url } } })} label={label} helperText="" />
+                  <Field label="Image description (alt text)"><Input value={content.sectionImages[key].alt} maxLength={160} onChange={(e) => patch({ sectionImages: { ...content.sectionImages, [key]: { ...content.sectionImages[key], alt: e.target.value } } })} /></Field>
+                </div>
+              ))}
             </CardContent>
           </Card>
 

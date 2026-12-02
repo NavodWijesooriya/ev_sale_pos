@@ -35,6 +35,7 @@ export default async function SiteHomePage({ params }: PageProps) {
       <HeroCarousel
         slides={site.heroSlides}
         base={base}
+        intervalSeconds={site.heroIntervalSeconds}
         fallbackHeadline={site.businessName}
         fallbackSubline={site.tagline || "Electric bikes and scooters. Honest prices. Easy finance."}
       />
@@ -42,8 +43,8 @@ export default async function SiteHomePage({ params }: PageProps) {
       <ModelsGrid models={site.models} base={base} emiTerm={site.emiTermMonths} />
       <CompareModels models={site.models} />
       <FeatureSpotlight spotlight={site.spotlight} base={base} />
-      <WhyUs points={site.whyUs} name={site.businessName} />
-      <Showrooms showrooms={site.showrooms} fallbackPhone={site.phone} />
+      <WhyUs points={site.whyUs} name={site.businessName} image={site.sectionImages.whyUs} />
+      <Showrooms showrooms={site.showrooms} fallbackPhone={site.phone} image={site.sectionImages.showroom} />
     </>
   )
 }

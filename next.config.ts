@@ -11,6 +11,7 @@ const nextConfig: NextConfig = {
         pathname: "/storage/v1/object/public/**",
       },
     ],
+    qualities: [75, 80],
     formats: ["image/avif", "image/webp"],
   },
   allowedDevOrigins: [
