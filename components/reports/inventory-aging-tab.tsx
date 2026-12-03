@@ -289,6 +289,11 @@ export function InventoryAgingTab({ data }: InventoryAgingTabProps) {
                           Motor: {vehicle.motorNumber}
                         </div>
                       )}
+                      {vehicle.batterySerialNumber && (
+                        <div className="text-[11px] text-muted-foreground font-mono">
+                          Battery: {vehicle.batterySerialNumber}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {vehicle.color || "Standard"}

@@ -79,6 +79,7 @@ export interface SaleRecordItem {
     vehicle: {
       id: string
       chassisNumber: string
+      batterySerialNumber?: string | null
       color?: string | null
       vehicleModel: {
         brand: string
@@ -198,6 +199,7 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
       "Customer NIC",
       "Vehicle Model",
       "Chassis Number (VIN)",
+      "Battery Serial Number",
       "Branch",
       "Sales Rep",
       "Payment Method",
@@ -214,6 +216,7 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
         ? `${firstItem.vehicle.vehicleModel.brand} ${firstItem.vehicle.vehicleModel.modelName}`
         : "N/A"
       const vin = firstItem ? firstItem.vehicle.chassisNumber : "N/A"
+      const batterySerial = firstItem?.vehicle.batterySerialNumber ?? ""
       const dateStr = new Date(s.saleDate).toLocaleDateString()
 
       return [
@@ -224,6 +227,7 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
         `"${s.customer.nic || ""}"`,
         `"${vehicleDesc}"`,
         `"${vin}"`,
+        `"${batterySerial}"`,
         `"${s.branch.name}"`,
         `"${s.soldBy.name || s.soldBy.email}"`,
         `"${s.paymentMethod}"`,

@@ -6,6 +6,9 @@ import { getAuthSession } from "@/lib/auth"
 import bcrypt from "bcrypt"
 import { UserRole } from "@prisma/client"
 import { recordAudit } from "@/lib/audit"
+import { staffHistoryOf } from "@/lib/staff-history"
+import { MIN_PASSWORD_LENGTH } from "@/lib/staff-password"
+import { BAN_FOREVER, createSupabaseAdminClient as createAuthAdminClient, findAuthUserIdByEmail } from "@/lib/supabase/admin"
 import { colomboDayStart } from "@/lib/staff-compensation"
 import { describeRate, rateError } from "@/lib/staff-pay"
 import {
@@ -62,7 +65,7 @@ async function requireUserManager() {
 async function auditStaff(
   actor: { id: string; name: string; branchId?: string | null },
   organizationId: string,
-  entry: { action: "STAFF_CREATED" | "STAFF_UPDATED" | "STAFF_STATUS_CHANGED"; userId: string; description: string },
+  entry: { action: "STAFF_CREATED" | "STAFF_UPDATED" | "STAFF_STATUS_CHANGED" | "STAFF_DELETED" | "STAFF_REMOVED" | "STAFF_REACTIVATED" | "STAFF_PASSWORD_RESET"; userId: string; description: string },
 ) {
   try {
     await recordAudit(
@@ -112,6 +115,8 @@ export interface StaffUserItem {
   email: string
   role: UserRole
   isActive: boolean
+  /** Set when the account was removed but kept because it has history; such accounts cannot sign in. */
+  removedAt?: string | null
   createdAt: string
   branchId?: string | null
   branchName?: string | null
@@ -179,6 +184,7 @@ export async function getStaffInitialData(): Promise<StaffInitialData> {
     email: u.email,
     role: u.role,
     isActive: u.isActive,
+    removedAt: u.removedAt ? u.removedAt.toISOString() : null,
     createdAt: u.createdAt.toISOString(),
     branchId: u.branchId,
     branchName: u.branch ? u.branch.name : "All Branches (HQ)",
@@ -253,8 +259,8 @@ export async function createStaffUser(input: CreateStaffUserInput) {
       return { success: false, error: "Please provide a valid email address." }
     }
 
-    if (!password || password.length < 6) {
-      return { success: false, error: "Password must be at least 6 characters long." }
+    if (!password || password.length < MIN_PASSWORD_LENGTH) {
+      return { success: false, error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.` }
     }
 
     const validRoles: UserRole[] = [
@@ -371,7 +377,7 @@ export async function updateStaffUser(input: UpdateStaffUserInput) {
       branchId: input.branchId || null,
     }
 
-    if (input.newPassword && input.newPassword.trim().length >= 6) {
+    if (input.newPassword && input.newPassword.trim().length >= MIN_PASSWORD_LENGTH) {
       updateData.passwordHash = await bcrypt.hash(input.newPassword.trim(), 10)
     }
 
@@ -430,6 +436,9 @@ export async function toggleStaffStatus(userId: string, isActive: boolean) {
       return { success: false, error: "User not found in your dealership." }
     }
     assertCanManage(actor, targetUser)
+    if (isActive && targetUser.removedAt) {
+      return { success: false, error: "This staff member was removed. Use Reactivate to restore them." }
+    }
 
     await prisma.user.update({
       where: { id: userId },
@@ -491,6 +500,9 @@ export async function updateStaffAccess(userId: string, role: string, isActive: 
     }
 
     assertCanManage(actor, targetUser, validatedRole)
+    if (isActive && targetUser.removedAt) {
+      return { success: false, error: "This staff member was removed. Use Reactivate to restore them." }
+    }
 
     // Prevent changing your own role or deactivating your own account
     if (targetUser.id === currentUserId) {
@@ -580,8 +592,8 @@ export async function addNewStaff(data: AddNewStaffInput) {
       return { success: false, error: "Please enter a valid email address." }
     }
 
-    if (!password || password.length < 6) {
-      return { success: false, error: "Password must be at least 6 characters." }
+    if (!password || password.length < MIN_PASSWORD_LENGTH) {
+      return { success: false, error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.` }
     }
 
     let validatedRole: UserRole
@@ -775,5 +787,220 @@ export async function updateStaffPermissions(input: {
   } catch (err) {
     console.error("updateStaffPermissions error:", err)
     return { success: false as const, error: err instanceof Error ? err.message : "Failed to update permissions." }
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// Password reset, delete / remove, reactivate
+// ---------------------------------------------------------------------------
+
+/** Pay settings belong to the person and go with them; they are not "activity". */
+const OWN_SETTINGS = [{ table: "StaffCompensation", column: "userId" }]
+
+async function loadManagedTarget(userId: string) {
+  const { organizationId, currentUserId, user: actor } = await requireUserManager()
+  const target = await prisma.user.findFirst({
+    where: { id: userId, organizationId },
+    select: { id: true, name: true, email: true, role: true, branchId: true, isActive: true, removedAt: true },
+  })
+  if (!target) throw new Error("Staff member not found.")
+  assertCanManage(actor, target)
+  return { organizationId, currentUserId, actor, target }
+}
+
+/** Sets (or creates) the Supabase Auth login so the new password works on the next sign-in. */
+async function setAuthPassword(email: string, password: string, name: string, role: string, organizationId: string, unban: boolean) {
+  const admin = createAuthAdminClient()
+  const authId = await findAuthUserIdByEmail(admin, email)
+  if (authId) {
+    const { error } = await admin.auth.admin.updateUserById(authId, {
+      password,
+      ...(unban ? { ban_duration: "none" } : {}),
+    })
+    if (error) throw new Error(`Could not update the login account: ${error.message}`)
+    return
+  }
+  const { error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: { name, role, organizationId },
+  })
+  if (error) throw new Error(`Could not create the login account: ${error.message}`)
+}
+
+/** Sets a new password for a staff member (database and Supabase login). */
+export async function resetStaffPassword(userId: string, newPassword: string) {
+  try {
+    const { organizationId, actor, target } = await loadManagedTarget(userId)
+    const password = newPassword?.trim()
+    if (!password || password.length < MIN_PASSWORD_LENGTH) {
+      return { success: false as const, error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.` }
+    }
+    if (target.removedAt) {
+      return { success: false as const, error: "This staff member was removed. Reactivate them to set a password." }
+    }
+
+    await setAuthPassword(target.email, password, target.name, target.role, organizationId, false)
+    await prisma.user.update({ where: { id: target.id }, data: { passwordHash: await bcrypt.hash(password, 10) } })
+    await auditStaff(actor, organizationId, {
+      action: "STAFF_PASSWORD_RESET",
+      userId: target.id,
+      description: `Reset the password for ${target.name}`,
+    })
+    return { success: true as const }
+  } catch (err) {
+    console.error("resetStaffPassword error:", err)
+    return { success: false as const, error: err instanceof Error ? err.message : "Failed to reset the password." }
+  }
+}
+
+export interface StaffDeletePreview {
+  /** True when the account has records, so deleting it removes it but keeps it in history. */
+  hasHistory: boolean
+  /** Short plain-language list of what was found, e.g. "3 sales". */
+  summary: string[]
+}
+
+const TABLE_LABELS: Record<string, string> = {
+  Sale: "sales",
+  AuditLog: "audit entries",
+  AdvancePayment: "advance payments",
+  AdvanceTransfer: "advance transfers",
+  StaffSaleCommission: "commission records",
+  StaffCompensation: "pay settings changes",
+  ServiceRecord: "service jobs",
+  StockTransfer: "stock transfers",
+  PartsSale: "parts sales",
+  SupplierPayment: "supplier payments",
+  SupplierBikePayment: "supplier payments",
+  DownPaymentPayment: "down payments",
+  FinanceReceipt: "finance receipts",
+  BankDeposit: "bank deposits",
+}
+
+function describeHistory(parts: Array<{ table: string; count: number }>) {
+  const byLabel = new Map<string, number>()
+  for (const { table, count } of parts) {
+    const label = TABLE_LABELS[table] ?? "other records"
+    byLabel.set(label, (byLabel.get(label) ?? 0) + count)
+  }
+  return [...byLabel.entries()].map(([label, count]) => `${count} ${label}`)
+}
+
+function assertDeletable(
+  currentUserId: string,
+  target: { id: string; role: string; removedAt: Date | null },
+) {
+  if (target.id === currentUserId) throw new Error("You cannot delete your own account.")
+  if (isOwner({ role: target.role })) throw new Error("The dealership owner account cannot be deleted.")
+  if (target.removedAt) throw new Error("This staff member has already been removed.")
+}
+
+/** What deleting this person would do: remove the account entirely, or keep it in history. */
+export async function getStaffDeletePreview(userId: string): Promise<
+  { success: true; preview: StaffDeletePreview } | { success: false; error: string }
+> {
+  try {
+    const { currentUserId, target } = await loadManagedTarget(userId)
+    assertDeletable(currentUserId, target)
+    const history = await staffHistoryOf(target.id, OWN_SETTINGS)
+    return { success: true, preview: { hasHistory: history.total > 0, summary: describeHistory(history.parts) } }
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : "Could not check this staff member's records." }
+  }
+}
+
+/**
+ * Deletes a staff member. With no records the user and their Supabase login are deleted for good.
+ * With records the account is removed instead: login blocked and the Auth user banned,
+ * but the row (and the name on old records) stays.
+ */
+export async function deleteStaffMember(userId: string, typedName: string) {
+  try {
+    const { organizationId, currentUserId, actor, target } = await loadManagedTarget(userId)
+    assertDeletable(currentUserId, target)
+
+    if (typedName?.trim().toLowerCase() !== target.name.trim().toLowerCase()) {
+      return { success: false as const, error: "The name you typed does not match this staff member." }
+    }
+
+    const history = await staffHistoryOf(target.id, OWN_SETTINGS)
+    const admin = createAuthAdminClient()
+
+    if (history.total === 0) {
+      // Database first: nothing references this user, so it cannot half-fail on a foreign key.
+      await prisma.user.delete({ where: { id: target.id } })
+      let authWarning = ""
+      try {
+        const authId = await findAuthUserIdByEmail(admin, target.email)
+        if (authId) {
+          const { error } = await admin.auth.admin.deleteUser(authId)
+          if (error) throw new Error(error.message)
+        }
+      } catch (authErr) {
+        console.error("deleteStaffMember auth cleanup error:", authErr)
+        authWarning = " Their login account could not be deleted automatically; remove it in Supabase Auth."
+      }
+      await auditStaff(actor, organizationId, {
+        action: "STAFF_DELETED",
+        userId: target.id,
+        description: `Deleted ${target.role} account for ${target.name} (${target.email}); no records`,
+      })
+      revalidatePath("/dashboard/settings/users")
+      return { success: true as const, outcome: "deleted" as const, message: `${target.name} was deleted.${authWarning}` }
+    }
+
+    // Has history: block sign-in at the Auth level first; if that fails nothing else changes.
+    const authId = await findAuthUserIdByEmail(admin, target.email)
+    if (authId) {
+      const { error } = await admin.auth.admin.updateUserById(authId, { ban_duration: BAN_FOREVER })
+      if (error) throw new Error(`Could not block the login account: ${error.message}`)
+    }
+    await prisma.user.update({ where: { id: target.id }, data: { isActive: false, removedAt: new Date() } })
+    await auditStaff(actor, organizationId, {
+      action: "STAFF_REMOVED",
+      userId: target.id,
+      description: `Removed ${target.name} (${target.email}); kept in history (${describeHistory(history.parts).join(", ")})`,
+    })
+    revalidatePath("/dashboard/settings/users")
+    return {
+      success: true as const,
+      outcome: "removed" as const,
+      message: `${target.name} was removed. Their records are kept in history.`,
+    }
+  } catch (err) {
+    console.error("deleteStaffMember error:", err)
+    return { success: false as const, error: err instanceof Error ? err.message : "Failed to delete the staff member." }
+  }
+}
+
+/** Owner only: restores a removed staff member with a new password (unbans or recreates their login). */
+export async function reactivateStaffMember(userId: string, newPassword: string) {
+  try {
+    const { organizationId, actor, target } = await loadManagedTarget(userId)
+    if (!isOwner(actor)) throw new Error("Only the dealership owner can reactivate a staff member.")
+    if (!target.removedAt) throw new Error("This staff member has not been removed.")
+    const password = newPassword?.trim()
+    if (!password || password.length < MIN_PASSWORD_LENGTH) {
+      return { success: false as const, error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.` }
+    }
+
+    await setAuthPassword(target.email, password, target.name, target.role, organizationId, true)
+    await prisma.user.update({
+      where: { id: target.id },
+      data: { isActive: true, removedAt: null, passwordHash: await bcrypt.hash(password, 10) },
+    })
+    await auditStaff(actor, organizationId, {
+      action: "STAFF_REACTIVATED",
+      userId: target.id,
+      description: `Reactivated ${target.name} (${target.email}) with a new password`,
+    })
+    revalidatePath("/dashboard/settings/users")
+    return { success: true as const }
+  } catch (err) {
+    console.error("reactivateStaffMember error:", err)
+    return { success: false as const, error: err instanceof Error ? err.message : "Failed to reactivate the staff member." }
   }
 }

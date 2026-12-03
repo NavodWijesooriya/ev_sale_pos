@@ -58,6 +58,7 @@ import {
   updateStaffCatalogPermission,
 } from "@/app/actions/staff"
 import { UserRole } from "@prisma/client"
+import { PasswordField } from "@/components/staff/password-field"
 
 interface StaffManagementProps {
   initialData: StaffInitialData
@@ -684,22 +685,13 @@ export function StaffManagement({ initialData }: StaffManagementProps) {
               </div>
 
               {/* Password */}
-              <div className="space-y-1.5">
-                <Label htmlFor="staff-password">Initial Password * (min 6 characters)</Label>
-                <div className="relative">
-                  <Lock className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                  <Input
-                    id="staff-password"
-                    type="password"
-                    required
-                    minLength={6}
-                    placeholder="••••••••"
-                    value={addForm.password}
-                    onChange={(e) => setAddForm({ ...addForm, password: e.target.value })}
-                    className="pl-8 text-xs"
-                  />
-                </div>
-              </div>
+              <PasswordField
+                id="staff-password"
+                label="Initial Password *"
+                value={addForm.password}
+                onChange={(password) => setAddForm({ ...addForm, password })}
+                required
+              />
 
               {/* Role Select */}
               <div className="space-y-1.5">
@@ -842,15 +834,13 @@ export function StaffManagement({ initialData }: StaffManagementProps) {
               </div>
 
               {/* New Password (Optional) */}
-              <div className="space-y-1.5 pt-2 border-t">
-                <Label htmlFor="edit-password">Reset Password (Optional)</Label>
-                <Input
+              <div className="pt-2 border-t">
+                <PasswordField
                   id="edit-password"
-                  type="password"
+                  label="Reset Password (Optional)"
                   placeholder="Leave blank to keep current password"
                   value={editForm.newPassword}
-                  onChange={(e) => setEditForm({ ...editForm, newPassword: e.target.value })}
-                  className="text-xs"
+                  onChange={(newPassword) => setEditForm({ ...editForm, newPassword })}
                 />
               </div>
             </div>

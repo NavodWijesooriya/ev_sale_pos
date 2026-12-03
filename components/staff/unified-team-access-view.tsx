@@ -12,8 +12,11 @@ import {
   UserX,
   Loader2,
   UserPlus,
-  Lock,
   ShieldCheck,
+  MoreHorizontal,
+  KeyRound,
+  Trash2,
+  RotateCcw,
 } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -44,6 +47,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { PasswordField } from "@/components/staff/password-field"
+import { StaffActionDialogs, type StaffDialogMode } from "@/components/staff/staff-action-dialogs"
+import { MIN_PASSWORD_LENGTH } from "@/lib/staff-password"
 import { updateStaffAccess, addNewStaff, type BranchOption, type StaffUserItem } from "@/app/actions/staff"
 import Link from "next/link"
 import { StaffPermissionsDialog } from "@/components/staff/staff-permissions-dialog"
@@ -70,10 +83,14 @@ const roleOptions: Array<{ value: UserRole; label: string; description: string }
 
 export function UnifiedTeamAccessView({ initialStaff, currentUserId, branches = [], canManagePay = false }: UnifiedTeamAccessViewProps) {
   const router = useRouter()
+  /** canManagePay is the owner-only flag; reactivating a removed staff member is owner-only too. */
+  const isOwnerViewer = canManagePay
   const [isPending, startTransition] = useTransition()
   const [staffList, setStaffList] = React.useState<StaffUserItem[]>(initialStaff)
   const [pendingUserIds, setPendingUserIds] = React.useState<Record<string, boolean>>({})
   const [permissionsUserId, setPermissionsUserId] = React.useState<string | null>(null)
+  const [actionDialog, setActionDialog] = React.useState<{ mode: StaffDialogMode; userId: string } | null>(null)
+  const actionUser = actionDialog ? staffList.find((u) => u.id === actionDialog.userId) ?? null : null
 
   // Add Staff Dialog State
   const [isAddStaffOpen, setIsAddStaffOpen] = React.useState(false)
@@ -168,8 +185,8 @@ export function UnifiedTeamAccessView({ initialStaff, currentUserId, branches = 
       toast.error("Please enter an email address.")
       return
     }
-    if (!addForm.password || addForm.password.length < 6) {
-      toast.error("Password must be at least 6 characters.")
+    if (!addForm.password || addForm.password.length < MIN_PASSWORD_LENGTH) {
+      toast.error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`)
       return
     }
 
@@ -276,17 +293,20 @@ export function UnifiedTeamAccessView({ initialStaff, currentUserId, branches = 
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="w-[26%]">Name</TableHead>
-                  <TableHead className="w-[22%]">Email Address</TableHead>
-                  <TableHead className="w-[20%]">Role</TableHead>
-                  <TableHead className="w-[16%]">Permissions</TableHead>
-                  <TableHead className="w-[16%] text-right">Status</TableHead>
+                  <TableHead className="w-[24%]">Name</TableHead>
+                  <TableHead className="w-[20%]">Email Address</TableHead>
+                  <TableHead className="w-[19%]">Role</TableHead>
+                  <TableHead className="w-[13%]">Permissions</TableHead>
+                  <TableHead className="w-[17%] text-right">Status</TableHead>
+                  <TableHead className="w-[7%] text-right"><span className="sr-only">Actions</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {staffList.map((user) => {
                   const isCurrent = user.id === currentUserId
                   const isUserBusy = !!pendingUserIds[user.id] || isPending
+                  const isRemoved = !!user.removedAt
+                  const canDelete = !isCurrent && !isOwner(user) && !isRemoved
 
                   return (
                     <TableRow key={user.id} className="hover:bg-muted/30">
@@ -380,7 +400,9 @@ export function UnifiedTeamAccessView({ initialStaff, currentUserId, branches = 
                             <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
                           )}
                           <span className="text-xs font-medium text-muted-foreground">
-                            {user.isActive ? (
+                            {isRemoved ? (
+                              <span className="text-destructive">Removed</span>
+                            ) : user.isActive ? (
                               <span className="text-emerald-600 dark:text-emerald-400">Active</span>
                             ) : (
                               <span className="text-destructive">Blocked</span>
@@ -390,10 +412,47 @@ export function UnifiedTeamAccessView({ initialStaff, currentUserId, branches = 
                             id={`status-${user.id}`}
                             checked={user.isActive}
                             onCheckedChange={(checked) => handleStatusToggle(user.id, checked)}
-                            disabled={isCurrent || isUserBusy}
+                            disabled={isCurrent || isUserBusy || isRemoved}
                             aria-label={`Toggle access for ${user.name}`}
                           />
                         </div>
+                      </TableCell>
+
+                      {/* Row actions */}
+                      <TableCell className="text-right">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={<Button type="button" variant="ghost" size="icon-sm" aria-label={`Actions for ${user.name}`} />}
+                          >
+                            <MoreHorizontal className="size-4" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            {!isRemoved && (
+                              <DropdownMenuItem onClick={() => setActionDialog({ mode: "reset", userId: user.id })}>
+                                <KeyRound className="size-4" />
+                                Reset password
+                              </DropdownMenuItem>
+                            )}
+                            {isRemoved && isOwnerViewer && (
+                              <DropdownMenuItem onClick={() => setActionDialog({ mode: "reactivate", userId: user.id })}>
+                                <RotateCcw className="size-4" />
+                                Reactivate
+                              </DropdownMenuItem>
+                            )}
+                            {canDelete && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem variant="destructive" onClick={() => setActionDialog({ mode: "delete", userId: user.id })}>
+                                  <Trash2 className="size-4" />
+                                  Delete
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                            {isRemoved && !isOwnerViewer && (
+                              <DropdownMenuItem disabled>Only the owner can reactivate</DropdownMenuItem>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </TableCell>
                     </TableRow>
                   )
@@ -401,7 +460,7 @@ export function UnifiedTeamAccessView({ initialStaff, currentUserId, branches = 
 
                 {staffList.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={5} className="h-32 text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={6} className="h-32 text-center text-sm text-muted-foreground">
                       No staff accounts found in this organization.
                     </TableCell>
                   </TableRow>
@@ -411,6 +470,13 @@ export function UnifiedTeamAccessView({ initialStaff, currentUserId, branches = 
           </div>
         </CardContent>
       </Card>
+
+      <StaffActionDialogs
+        mode={actionDialog?.mode ?? null}
+        user={actionUser}
+        onClose={() => setActionDialog(null)}
+        onDone={() => router.refresh()}
+      />
 
       <StaffPermissionsDialog
         user={staffList.find((u) => u.id === permissionsUserId) ?? null}
@@ -457,21 +523,14 @@ export function UnifiedTeamAccessView({ initialStaff, currentUserId, branches = 
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="staff-password">Password *</Label>
-              <div className="relative">
-                <Input
-                  id="staff-password"
-                  type="password"
-                  required
-                  minLength={6}
-                  placeholder="Minimum 6 characters"
-                  value={addForm.password}
-                  onChange={(e) => setAddForm((prev) => ({ ...prev, password: e.target.value }))}
-                  disabled={isSubmittingNewStaff}
-                />
-              </div>
-            </div>
+            <PasswordField
+              id="staff-password"
+              label="Password *"
+              value={addForm.password}
+              onChange={(password) => setAddForm((prev) => ({ ...prev, password }))}
+              disabled={isSubmittingNewStaff}
+              required
+            />
 
             <div className="space-y-2">
               <Label htmlFor="staff-role">Role *</Label>
