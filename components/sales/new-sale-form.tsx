@@ -27,6 +27,8 @@ import { toast } from "sonner"
 import { createNewSale, getPendingCustomerAdvance } from "@/app/actions/sales"
 import type { PosCustomer } from "@/app/actions/customers"
 import { QuickCustomerDialog } from "@/components/sales/quick-customer-dialog"
+import { PartsPicker, draftsProblem, draftsToInput, draftsTotal, type PartDraft } from "@/components/sales/parts-picker"
+import type { PosPartItem } from "@/lib/parts-sale"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -136,6 +138,8 @@ interface NewSaleFormProps {
   freeItems?: Array<{ id: string; name: string }>
   /** Customer-paid charges added to this sale (RMV by payment type, optional third-party insurance). */
   saleCharges?: SaleChargeSettings
+  /** Active spare parts & accessories with their stock per branch (sold on the same invoice). */
+  partItems?: PosPartItem[]
   recentSales?: Array<{
     id: string
     customerName: string
@@ -180,6 +184,7 @@ export function NewSaleForm({
   canManageCommission = false,
   fullInsuranceCommission = FULL_INSURANCE_COMMISSION,
   freeItems = [],
+  partItems = [],
   saleCharges = {
     rmvChargeFinance: DEFAULT_RMV_CHARGE_FINANCE,
     rmvChargeCash: DEFAULT_RMV_CHARGE_CASH,
@@ -205,6 +210,8 @@ export function NewSaleForm({
     tinNumber?: string | null
   } | null>(null)
   const [isLoadingAdvance, setIsLoadingAdvance] = React.useState(false)
+  // Spare parts & accessories sold on this invoice. Always paid by the customer: finance covers the bike only.
+  const [partDrafts, setPartDrafts] = React.useState<PartDraft[]>([])
   const advanceRequestId = React.useRef(0)
   const form = useForm<CreateNewSaleInput>({
     resolver: zodResolver(createNewSaleSchema),
@@ -237,10 +244,13 @@ export function NewSaleForm({
   const rmvCharge = rmvChargeFor(saleCharges, paymentType === "FINANCE")
   const thirdPartyAmount = thirdPartyChecked ? saleCharges.thirdPartyInsurance : 0
   const chargesTotal = rmvCharge + thirdPartyAmount
-  const grandTotal = totalVehiclePrice + chargesTotal
+  const partsTotal = draftsTotal(partDrafts)
+  const grandTotal = totalVehiclePrice + chargesTotal + partsTotal
   const advanceDeduction =
     pendingAdvance && advancePaymentId === pendingAdvance.id ? pendingAdvance.amount : 0
   const finalTotal = Math.max(0, grandTotal - advanceDeduction)
+  // Finance sale: the finance company pays the bike amount only; the customer pays everything else at the POS.
+  const customerPaysNow = Math.max(0, downPayment + chargesTotal + partsTotal - advanceDeduction)
 
   // Auto-balance logic for Finance Sales
   const handleDownPaymentChange = (value: number) => {
@@ -437,6 +447,12 @@ export function NewSaleForm({
       }
     }
 
+    const partsProblem = draftsProblem(partDrafts, partItems, selectedVehicle?.branchId ?? null)
+    if (partDrafts.length > 0 && partsProblem) {
+      toast.error(partsProblem)
+      return
+    }
+
     try {
       // Staff never send commission data (the server also ignores it); the server
       // computes the insurance commission from insuranceType, so it is not sent.
@@ -459,7 +475,10 @@ export function NewSaleForm({
             commissionRecipientId: "",
             insuranceCompanyId: insuranceCompanyForSale,
           }
-      const result = await createNewSale(finalValues)
+      const result = await createNewSale({
+        ...finalValues,
+        partLines: partDrafts.length > 0 ? draftsToInput(partDrafts) : undefined,
+      })
       if (!result.success) {
         toast.error(result.error)
         return
@@ -467,6 +486,7 @@ export function NewSaleForm({
 
       toast.success(`Sale completed. Invoice ${result.invoiceNumber} is ready.`)
       form.reset(defaultValues)
+      setPartDrafts([])
       setPendingAdvance(null)
       setCustomerQuery("")
       setVehicleQuery("")
@@ -843,6 +863,44 @@ export function NewSaleForm({
             </CardContent>
           </Card>
 
+          <Card className="rounded-2xl border-border/70 shadow-sm">
+            <CardHeader>
+              <CardTitle>
+                Spare parts &amp; accessories <span className="ml-1 text-xs font-normal text-muted-foreground">(Optional)</span>
+              </CardTitle>
+              <CardDescription>Sell helmets, chargers and other items on the same invoice. Stock is taken from the bike&apos;s branch.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <PartsPicker
+                items={partItems}
+                branchId={selectedVehicle?.branchId ?? null}
+                branchName={selectedVehicle?.branch.name ?? null}
+                drafts={partDrafts}
+                onChange={setPartDrafts}
+                disabledReason={
+                  partItems.length === 0
+                    ? "No active spare parts or accessories yet."
+                    : !selectedVehicle
+                      ? "Select a vehicle first: parts are taken from that bike's branch."
+                      : null
+                }
+              />
+              {partsTotal > 0 && (
+                <div className="space-y-3 rounded-lg border bg-muted/20 p-3 text-sm" data-testid="parts-payment-split">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Parts &amp; accessories total</span>
+                    <span className="font-semibold tabular-nums">{formatLKR(partsTotal)}</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {paymentType === "FINANCE"
+                      ? "Paid by the customer at the POS. The finance company pays for the bike only."
+                      : "Paid by the customer with the rest of this sale."}
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
           {/* Payment Type Selection (Cash Sale vs Finance Sale) */}
           <Card className="rounded-2xl border-border/70 shadow-sm overflow-hidden">
             <CardHeader className="pb-3 bg-muted/20">
@@ -1113,7 +1171,7 @@ export function NewSaleForm({
                       Customer Advance Payment of <strong>{formatLKR(advanceDeduction)}</strong> will be applied towards this sale.
                     </div>
                     <div className="font-semibold">
-                      Net Cash Required at POS: {formatLKR(Math.max(0, downPayment - advanceDeduction))}
+                      Customer pays now: {formatLKR(customerPaysNow)}
                     </div>
                   </div>
                 )}
@@ -1485,12 +1543,18 @@ export function NewSaleForm({
                         <span className="font-medium tabular-nums" data-testid="summary-third-party">{formatLKR(thirdPartyAmount)}</span>
                       </div>
                     )}
+                    {partsTotal > 0 && (
+                      <div className="flex items-center justify-between text-sm">
+                        <span className="text-muted-foreground">Spare parts &amp; accessories</span>
+                        <span className="font-medium tabular-nums" data-testid="summary-parts-total">{formatLKR(partsTotal)}</span>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between text-sm font-semibold">
                       <span>Grand total</span>
                       <span className="tabular-nums" data-testid="summary-grand-total">{formatLKR(grandTotal)}</span>
                     </div>
-                    <div className="flex items-center justify-between text-sm text-blue-600 dark:text-blue-400">
-                      <span>Finance Loan ({selectedFinanceCompany?.name || "Leasing"})</span>
+                    <div className="flex items-center justify-between text-sm text-blue-600 dark:text-blue-400" data-testid="summary-finance-pays">
+                      <span>Finance pays: bike amount ({selectedFinanceCompany?.name || "Leasing"})</span>
                       <span className="font-semibold tabular-nums">− {formatLKR(financeAmount)}</span>
                     </div>
                     <div className="flex items-center justify-between text-sm">
@@ -1514,13 +1578,13 @@ export function NewSaleForm({
                     <Separator />
                     <div className="flex items-end justify-between gap-3">
                       <div>
-                        <span className="text-sm font-bold block text-foreground">Net Cash Due at POS</span>
-                        <span className="text-[11px] text-muted-foreground">
-                          {advanceDeduction > 0 ? "Down payment after advance" : "Upfront down payment"} + RMV / insurance charges
+                        <span className="text-sm font-bold block text-foreground">Customer pays now (Net Cash Due at POS)</span>
+                        <span className="text-[11px] text-muted-foreground" data-testid="summary-customer-pays-note">
+                          {advanceDeduction > 0 ? "Down payment after advance" : "Down payment"} + charges{partsTotal > 0 ? " + parts" : ""}
                         </span>
                       </div>
                       <span className="text-2xl font-black tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400">
-                        {formatLKR(Math.max(0, downPayment + chargesTotal - advanceDeduction))}
+                        {formatLKR(customerPaysNow)}
                       </span>
                     </div>
                   </>
@@ -1562,6 +1626,12 @@ export function NewSaleForm({
                       <div className="flex items-center justify-between gap-3 text-sm">
                         <span className="text-muted-foreground">Third-party insurance</span>
                         <span className="font-medium tabular-nums" data-testid="summary-third-party">{formatLKR(thirdPartyAmount)}</span>
+                      </div>
+                    )}
+                    {partsTotal > 0 && (
+                      <div className="flex items-center justify-between gap-3 text-sm">
+                        <span className="text-muted-foreground">Spare parts &amp; accessories</span>
+                        <span className="font-medium tabular-nums" data-testid="summary-parts-total">{formatLKR(partsTotal)}</span>
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-3 text-sm font-semibold">

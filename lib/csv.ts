@@ -35,3 +35,36 @@ export function downloadCsv(filename: string, rows: ReadonlyArray<ReadonlyArray<
   link.remove()
   URL.revokeObjectURL(url)
 }
+
+/** Parses CSV text (quoted cells, commas and line breaks inside quotes, UTF-8 BOM) into rows of strings. */
+export function parseCsv(text: string): string[][] {
+  const input = text.replace(/^\uFEFF/, "")
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ""
+  let quoted = false
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]
+    if (quoted) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          cell += '"'
+          i++
+        } else quoted = false
+      } else cell += ch
+    } else if (ch === '"') quoted = true
+    else if (ch === ",") {
+      row.push(cell)
+      cell = ""
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && input[i + 1] === "\n") i++
+      row.push(cell)
+      cell = ""
+      if (row.some((c) => c.trim() !== "")) rows.push(row)
+      row = []
+    } else cell += ch
+  }
+  row.push(cell)
+  if (row.some((c) => c.trim() !== "")) rows.push(row)
+  return rows
+}

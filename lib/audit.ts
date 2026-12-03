@@ -80,6 +80,24 @@ export type AuditAction =
   | "STOCK_TRANSFER_DISPATCHED"
   | "STOCK_TRANSFER_RECEIVED"
   | "STOCK_TRANSFER_CANCELLED"
+  | "PARTS_ITEM_SAVED"
+  | "PARTS_ITEM_DELETED"
+  | "PARTS_ITEMS_IMPORTED"
+  | "PARTS_GRN_CREATED"
+  | "PARTS_GRN_EDITED"
+  | "PARTS_GRN_VOIDED"
+  | "PARTS_STOCK_ADJUSTED"
+  | "PARTS_STOCK_TRANSFERRED"
+  | "PARTS_PAYMENT_RECORDED"
+  | "PARTS_PAYMENT_VOIDED"
+  | "VENDOR_SAVED"
+  | "PARTS_SETTINGS_CHANGED"
+  | "PARTS_SALE_CREATED"
+  | "PARTS_SALE_CANCELLED"
+  | "PARTS_COMMISSION_RECEIVED"
+  | "PARTS_COMMISSION_RECEIPT_EDITED"
+  | "PARTS_COMMISSION_RECEIPT_VOIDED"
+  | "SALE_PARTS_RETURNED"
 
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   SALE_CREATED: "Sale created",
@@ -158,6 +176,24 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   STOCK_TRANSFER_DISPATCHED: "Stock transfer dispatched",
   STOCK_TRANSFER_RECEIVED: "Stock transfer received",
   STOCK_TRANSFER_CANCELLED: "Stock transfer cancelled",
+  PARTS_ITEM_SAVED: "Parts item added / changed",
+  PARTS_ITEM_DELETED: "Parts item deleted",
+  PARTS_ITEMS_IMPORTED: "Parts items imported (CSV)",
+  PARTS_GRN_CREATED: "Parts GRN created",
+  PARTS_GRN_EDITED: "Parts GRN edited",
+  PARTS_GRN_VOIDED: "Parts GRN voided",
+  PARTS_STOCK_ADJUSTED: "Parts stock adjusted",
+  PARTS_STOCK_TRANSFERRED: "Parts stock transferred between branches",
+  PARTS_PAYMENT_RECORDED: "Parts supplier payment recorded",
+  PARTS_PAYMENT_VOIDED: "Parts supplier payment voided",
+  VENDOR_SAVED: "Outside vendor added / changed",
+  PARTS_SETTINGS_CHANGED: "Spare parts defaults changed",
+  PARTS_SALE_CREATED: "Parts / accessories sale created",
+  PARTS_SALE_CANCELLED: "Parts / accessories sale cancelled",
+  PARTS_COMMISSION_RECEIVED: "Supplier parts commission receipt recorded",
+  PARTS_COMMISSION_RECEIPT_EDITED: "Supplier parts commission receipt edited",
+  PARTS_COMMISSION_RECEIPT_VOIDED: "Supplier parts commission receipt voided",
+  SALE_PARTS_RETURNED: "Parts on a cancelled sale returned to stock",
 }
 
 export interface AuditActor {

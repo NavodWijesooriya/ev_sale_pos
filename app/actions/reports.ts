@@ -7,6 +7,7 @@ import { getAuthSession } from "@/lib/auth"
 import { batchVehicleWhere } from "@/lib/batch"
 import { branchFilter, hasPermission, isOwner } from "@/lib/permissions"
 import { redactKeys } from "@/lib/redact"
+import { summarizePartsSales, type PartsSalesSummary } from "@/lib/parts-report-server"
 import { VehicleStatus } from "@prisma/client"
 import { getCommissionReports, type CommissionReportData } from "./finance-reports"
 import {
@@ -1037,6 +1038,8 @@ export interface SalesReportKPIs {
 export interface DailySalesReportData {
   selectedDate: string
   kpis: SalesReportKPIs
+  /** Spare parts & accessories sold that day (separate from the bikes above; the cash collected on them is in netCashCollected). */
+  parts: PartsSalesSummary
   sales: SalesReportItem[]
 }
 
@@ -1044,6 +1047,7 @@ export interface MonthlySalesReportData {
   selectedYearMonth: string // "2026-11"
   selectedYearMonthLabel: string // "Nov 2026"
   kpis: SalesReportKPIs
+  parts: PartsSalesSummary
   dailyTrend: Array<{
     date: string
     dayLabel: string
@@ -1077,6 +1081,13 @@ async function additionalDownPaymentsReceived(organizationId: string, user: Para
     _sum: { amount: true },
   })
   return result._sum.amount ?? 0
+}
+
+/** Parts & accessories sold in a period. A bike batch filter is about bikes, so it leaves the parts line empty. */
+async function loadPartsSummary(organizationId: string, user: Parameters<typeof branchFilter>[0], start: Date, end: Date, batch?: string): Promise<PartsSalesSummary> {
+  if (batch?.trim()) return { total: 0, sparePartsTotal: 0, accessoriesTotal: 0, collected: 0, invoices: 0, profit: null }
+  const owner = isOwner(user)
+  return summarizePartsSales(prisma, organizationId, { start, end }, { branchId: branchFilter(user).branchId ?? null, includeProfit: owner })
 }
 
 /** `batch` limits the report to sales of bikes from one round / batch (e.g. "JM 01" or "JM0102"). */
@@ -1162,11 +1173,15 @@ export async function getDailySalesReport(dateStr?: string, batch?: string): Pro
   // Additional down payments paid today (customers whose Delivery Order was lower than the finance amount).
   const topUps = await additionalDownPaymentsReceived(organizationId, user, startOfDay, endOfDay)
   netCashCollected += topUps
+  // Spare parts & accessories are reported on their own line; the money taken for them joins the cash collected.
+  const parts = await loadPartsSummary(organizationId, user, startOfDay, endOfDay, batch)
+  netCashCollected += parts.collected
 
   const formattedDateStr = `${target.year}-${String(target.month + 1).padStart(2, "0")}-${String(target.day).padStart(2, "0")}`
 
   return {
     selectedDate: formattedDateStr,
+    parts,
     kpis: {
       totalSalesCount: sales.length,
       totalRevenue,
@@ -1292,6 +1307,8 @@ export async function getMonthlySalesReport(yearMonthStr?: string, batch?: strin
 
   const monthTopUps = await additionalDownPaymentsReceived(organizationId, user, startOfMonth, endOfMonth)
   netCashCollected += monthTopUps
+  const parts = await loadPartsSummary(organizationId, user, startOfMonth, endOfMonth, batch)
+  netCashCollected += parts.collected
 
   const ymString = `${year}-${String(month + 1).padStart(2, "0")}`
   const ymLabel = monthLabel(year, month)
@@ -1299,6 +1316,7 @@ export async function getMonthlySalesReport(yearMonthStr?: string, batch?: strin
   return {
     selectedYearMonth: ymString,
     selectedYearMonthLabel: ymLabel,
+    parts,
     kpis: {
       totalSalesCount: sales.length,
       totalRevenue,

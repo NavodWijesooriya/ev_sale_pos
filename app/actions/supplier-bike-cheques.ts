@@ -69,6 +69,11 @@ export interface BikeChequeOverview {
 }
 
 const PERMISSION = "MANAGE_SUPPLIER_PAYMENTS" as const
+
+/** One cheque can cover bike payment lines OR spare-parts GRN payments: visible when any of its lines is in the viewer's branch. */
+function visibleTo(user: Parameters<typeof branchFilter>[0]): Prisma.SupplierBikeChequeWhereInput {
+  return { OR: [{ payments: { some: { payable: { grn: branchFilter(user) } } } }, { partsPayments: { some: { grn: branchFilter(user) } } }] }
+}
 const STATUSES: BikeChequeStatusKey[] = ["ISSUED", "PRESENTED", "CLEARED", "BOUNCED", "CANCELLED"]
 const NEXT: Record<BikeChequeStatusKey, BikeChequeStatusKey[]> = {
   ISSUED: ["PRESENTED", "CANCELLED"],
@@ -83,7 +88,7 @@ const todayKey = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice
 const addDays = (key: string, days: number) => new Date(new Date(`${key}T00:00:00.000Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10)
 
 function revalidateAll() {
-  for (const path of ["/dashboard/suppliers/bike-payments", "/dashboard/suppliers/cheques", "/dashboard/suppliers/reports", "/dashboard"]) {
+  for (const path of ["/dashboard/suppliers/bike-payments", "/dashboard/suppliers/parts-payments", "/dashboard/suppliers/cheques", "/dashboard/suppliers/reports", "/dashboard"]) {
     revalidatePath(path)
   }
   revalidatePath("/dashboard/suppliers/[supplierId]", "page")
@@ -101,7 +106,7 @@ export async function getBikeCheques(filters: BikeChequeFilters = {}): Promise<B
   // Branch-restricted staff see the cheques that cover bikes of their own branch.
   const where: Prisma.SupplierBikeChequeWhereInput = {
     organizationId,
-    payments: { some: { payable: { grn: branchFilter(user) } } },
+    ...visibleTo(user),
     ...(filters.supplierId ? { supplierId: filters.supplierId } : {}),
     ...(status ? { status } : filters.status === "OPEN" ? { status: { in: ["ISSUED", "PRESENTED"] } } : {}),
     ...(filters.dueThisWeek ? { status: { in: ["ISSUED", "PRESENTED"] }, chequeDate: { lte: new Date(`${weekEnd}T00:00:00.000Z`) } } : {}),
@@ -115,13 +120,14 @@ export async function getBikeCheques(filters: BikeChequeFilters = {}): Promise<B
       take: 500,
       include: {
         payments: { select: { id: true, amount: true, status: true, payable: { select: { vehicle: { select: { chassisNumber: true, vehicleModel: { select: { brand: true, modelName: true } } } } } } } },
+        partsPayments: { select: { id: true, amount: true, status: true, grn: { select: { grnNumber: true, type: true } } } },
         events: { orderBy: { createdAt: "asc" } },
       },
     }),
     prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.supplierBikeCheque.groupBy({ by: ["status"], where: { organizationId, payments: { some: { payable: { grn: branchFilter(user) } } } }, _count: { _all: true } }),
+    prisma.supplierBikeCheque.groupBy({ by: ["status"], where: { organizationId, ...visibleTo(user) }, _count: { _all: true } }),
     prisma.supplierBikeCheque.aggregate({
-      where: { organizationId, status: { in: ["ISSUED", "PRESENTED"] }, chequeDate: { lte: new Date(`${weekEnd}T00:00:00.000Z`) }, payments: { some: { payable: { grn: branchFilter(user) } } } },
+      where: { organizationId, status: { in: ["ISSUED", "PRESENTED"] }, chequeDate: { lte: new Date(`${weekEnd}T00:00:00.000Z`) }, ...visibleTo(user) },
       _count: { _all: true },
       _sum: { amount: true },
     }),
@@ -147,13 +153,23 @@ export async function getBikeCheques(filters: BikeChequeFilters = {}): Promise<B
         createdByName: c.createdByName,
         createdAt: c.createdAt.toISOString(),
         dueThisWeek: (c.status === "ISSUED" || c.status === "PRESENTED") && dateKey <= weekEnd,
-        lines: c.payments.map((p) => ({
-          paymentId: p.id,
-          chassisNumber: p.payable.vehicle.chassisNumber,
-          modelName: p.payable.vehicle.vehicleModel ? `${p.payable.vehicle.vehicleModel.brand} ${p.payable.vehicle.vehicleModel.modelName}` : "-",
-          amount: p.amount,
-          status: p.status,
-        })),
+        lines: [
+          ...c.payments.map((p) => ({
+            paymentId: p.id,
+            chassisNumber: p.payable.vehicle.chassisNumber,
+            modelName: p.payable.vehicle.vehicleModel ? `${p.payable.vehicle.vehicleModel.brand} ${p.payable.vehicle.vehicleModel.modelName}` : "-",
+            amount: p.amount,
+            status: p.status,
+          })),
+          // Spare parts / accessories GRN payments: the GRN number is shown where a bike shows its chassis number.
+          ...c.partsPayments.map((p) => ({
+            paymentId: p.id,
+            chassisNumber: p.grn.grnNumber,
+            modelName: p.grn.type === "SPARE_PART" ? "Spare parts GRN" : "Accessories GRN",
+            amount: p.amount,
+            status: p.status,
+          })),
+        ],
         events: c.events.map((e) => ({
           fromStatus: e.fromStatus,
           toStatus: e.toStatus,
@@ -191,7 +207,7 @@ export async function transitionBikeCheque(input: z.infer<typeof transitionSchem
 
     const voidedCount = await prisma.$transaction(async (tx) => {
       const visible = await tx.supplierBikeCheque.findFirst({
-        where: { id: data.chequeId, organizationId: user.organizationId, payments: { some: { payable: { grn: branchFilter(user) } } } },
+        where: { id: data.chequeId, organizationId: user.organizationId, ...visibleTo(user) },
         select: { id: true },
       })
       if (!visible) throw new Error("Cheque not found.")
@@ -199,7 +215,10 @@ export async function transitionBikeCheque(input: z.infer<typeof transitionSchem
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SupplierBikeCheque" WHERE "id" = ${data.chequeId} FOR UPDATE`)
       const cheque = await tx.supplierBikeCheque.findUniqueOrThrow({
         where: { id: data.chequeId },
-        include: { payments: { include: { payable: { select: { id: true, vehicle: { select: { chassisNumber: true } } } } } } },
+        include: {
+          payments: { include: { payable: { select: { id: true, vehicle: { select: { chassisNumber: true } } } } } },
+          partsPayments: { include: { grn: { select: { grnNumber: true, branchId: true } } } },
+        },
       })
       if (!NEXT[cheque.status].includes(data.to)) {
         throw new Error(`A ${cheque.status.toLowerCase()} cheque cannot be marked ${data.to.toLowerCase()}.`)
@@ -244,6 +263,29 @@ export async function transitionBikeCheque(input: z.infer<typeof transitionSchem
             entityType: "SupplierBikePayment",
             entityId: payment.id,
             description: `${payment.payable.vehicle.chassisNumber}: ${rs(payment.amount)} payment voided because cheque ${cheque.chequeNumber} ${data.to === "BOUNCED" ? "bounced" : "was cancelled"}. Reason: ${data.reason}`,
+          })
+        }
+      }
+      if (voids) {
+        // Spare parts / accessories GRN payments made with this cheque are voided too: the GRN balance goes back up.
+        for (const payment of cheque.partsPayments) {
+          const changed = await tx.partsGrnPayment.updateMany({
+            where: { id: payment.id, status: "ACTIVE" },
+            data: {
+              status: "VOIDED",
+              voidedAt: now,
+              voidedByName: user.name,
+              voidReason: `Cheque ${cheque.chequeNumber} ${data.to === "BOUNCED" ? "bounced" : "cancelled"}: ${data.reason}`,
+            },
+          })
+          if (changed.count !== 1) continue
+          voided += 1
+          await recordAudit(tx, actor, {
+            action: "PARTS_PAYMENT_VOIDED",
+            entityType: "PartsGrnPayment",
+            entityId: payment.id,
+            branchId: payment.grn.branchId,
+            description: `${payment.grn.grnNumber}: ${rs(payment.amount)} payment voided because cheque ${cheque.chequeNumber} ${data.to === "BOUNCED" ? "bounced" : "was cancelled"}. Reason: ${data.reason}`,
           })
         }
       }

@@ -4,6 +4,9 @@ import { VehicleStatus } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { branchFilter, hasPermission, isOwner } from "@/lib/permissions"
 import { getSupplierCommissionPending } from "@/app/actions/supplier-commission"
+import { getPartsCommissionPending } from "@/app/actions/parts-commission"
+import { getPartsLowStockSummary } from "@/app/actions/parts-stock"
+import { getPartsDashboardStats } from "@/app/actions/parts-reports"
 import { EPSILON, isFinanceSale } from "@/lib/finance-receivables"
 import { createClient } from "@/lib/supabase/server"
 import { formatLKR } from "@/lib/currency"
@@ -12,6 +15,8 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
   Bike,
+  Cog,
+  PackageOpen,
   Coins,
   Building2,
   Clock,
@@ -150,6 +155,11 @@ export default async function DashboardPage() {
     : null
   // Supplier target commission still to receive: dealership income, owner only.
   const commissionPending = isOwner(dealershipUser) ? await getSupplierCommissionPending() : null
+  const partsCommissionPending = isOwner(dealershipUser) ? await getPartsCommissionPending() : null
+  // Spare parts / accessories at or below their reorder level (null when the viewer manages no parts).
+  const partsLow = await getPartsLowStockSummary()
+  // Spare parts, accessories and service income: owner only.
+  const partsStats = await getPartsDashboardStats()
   const stats: Stat[] = [
     {
       title: "EV Bikes In Stock",
@@ -217,6 +227,59 @@ export default async function DashboardPage() {
           },
         ]
       : []),
+    ...(partsStats
+      ? [
+          {
+            title: "Parts & accessories sales today",
+            value: formatLKR(partsStats.todayTotal),
+            change: partsStats.todayInvoices > 0 ? `${partsStats.todayInvoices} ${partsStats.todayInvoices === 1 ? "invoice" : "invoices"} today` : "No parts or accessories sold today",
+            icon: Cog,
+            iconColor: "text-emerald-500",
+            bgColor: "bg-emerald-500/10 border-emerald-500/20",
+            href: "/dashboard/reports/parts-sales",
+          },
+          {
+            title: "Parts profit this month",
+            value: formatLKR(partsStats.monthProfit),
+            change: `Spare parts ${formatLKR(partsStats.monthSparePartsProfit)} · Accessories ${formatLKR(partsStats.monthAccessoriesProfit)}`,
+            icon: Coins,
+            iconColor: "text-emerald-500",
+            bgColor: "bg-emerald-500/10 border-emerald-500/20",
+            href: "/dashboard/reports/parts-sales",
+          },
+          {
+            title: "Service income this month",
+            value: formatLKR(partsStats.serviceTotal),
+            change: `${partsStats.serviceJobs} ${partsStats.serviceJobs === 1 ? "job" : "jobs"} · labour ${formatLKR(partsStats.serviceLabour)}`,
+            icon: Coins,
+            iconColor: "text-blue-500",
+            bgColor: "bg-blue-500/10 border-blue-500/20",
+            href: "/dashboard/reports/service-income",
+          },
+        ]
+      : []),
+    ...(partsLow
+      ? [
+          {
+            title: "Low stock: spare parts",
+            value: String(partsLow.spareParts.count),
+            change: partsLow.spareParts.count > 0 ? partsLow.spareParts.items.map((i) => `${i.name} (${i.quantity})`).join(", ") : "Every spare part is above its reorder level",
+            icon: Cog,
+            iconColor: "text-red-500",
+            bgColor: "bg-red-500/10 border-red-500/20",
+            href: "/dashboard/parts/spare-parts/stock",
+          },
+          {
+            title: "Low stock: accessories",
+            value: String(partsLow.accessories.count),
+            change: partsLow.accessories.count > 0 ? partsLow.accessories.items.map((i) => `${i.name} (${i.quantity})`).join(", ") : "Every accessory is above its reorder level",
+            icon: PackageOpen,
+            iconColor: "text-red-500",
+            bgColor: "bg-red-500/10 border-red-500/20",
+            href: "/dashboard/parts/accessories/stock",
+          },
+        ]
+      : []),
     ...(commissionPending
       ? [
           {
@@ -232,6 +295,24 @@ export default async function DashboardPage() {
             iconColor: "text-violet-500",
             bgColor: "bg-violet-500/10 border-violet-500/20",
             href: "/dashboard/suppliers/commission",
+          },
+        ]
+      : []),
+    ...(partsCommissionPending
+      ? [
+          {
+            title: "Parts commission pending",
+            value: formatLKR(partsCommissionPending.pending + partsCommissionPending.thisMonth),
+            change:
+              partsCommissionPending.pending + partsCommissionPending.thisMonth <= 0
+                ? "Nothing waiting from suppliers for parts"
+                : partsCommissionPending.pending > 0
+                  ? `${formatLKR(partsCommissionPending.pending)} is for months that have ended`
+                  : "All of it is for this month, which is still open",
+            icon: Coins,
+            iconColor: "text-violet-500",
+            bgColor: "bg-violet-500/10 border-violet-500/20",
+            href: "/dashboard/suppliers/commission?tab=parts",
           },
         ]
       : []),

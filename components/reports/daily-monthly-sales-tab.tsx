@@ -354,6 +354,20 @@ export function DailyMonthlySalesTab({
                 </p>
               </CardContent>
             </Card>
+            {/* Spare parts & accessories (not bikes) */}
+            <Card className="rounded-xl border-border/70 shadow-xs col-span-2 lg:col-span-5" data-testid="parts-sales-kpi">
+              <CardContent className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 p-3 text-sm">
+                <span className="font-semibold">Spare parts &amp; accessories today</span>
+                <span className="tabular-nums">
+                  Total <strong>{formatLKR(dailyData.parts.total)}</strong>
+                </span>
+                <span className="tabular-nums text-muted-foreground">
+                  Spare parts {formatLKR(dailyData.parts.sparePartsTotal)} · Accessories {formatLKR(dailyData.parts.accessoriesTotal)}
+                </span>
+                <span className="tabular-nums text-muted-foreground">Cash collected {formatLKR(dailyData.parts.collected)} (included in net cash)</span>
+                {dailyData.parts.profit != null && <span className="tabular-nums text-muted-foreground">Profit {formatLKR(dailyData.parts.profit)}</span>}
+              </CardContent>
+            </Card>
           </div>
 
           {/* Daily Sales Table */}
@@ -612,6 +626,20 @@ export function DailyMonthlySalesTab({
                 <p className="text-[11px] text-muted-foreground mt-0.5">
                   Cash collected in {monthlyData.selectedYearMonthLabel}
                 </p>
+              </CardContent>
+            </Card>
+            {/* Spare parts & accessories (not bikes) */}
+            <Card className="rounded-xl border-border/70 shadow-xs col-span-2 lg:col-span-5" data-testid="parts-sales-kpi">
+              <CardContent className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 p-3 text-sm">
+                <span className="font-semibold">Spare parts &amp; accessories this month</span>
+                <span className="tabular-nums">
+                  Total <strong>{formatLKR(monthlyData.parts.total)}</strong>
+                </span>
+                <span className="tabular-nums text-muted-foreground">
+                  Spare parts {formatLKR(monthlyData.parts.sparePartsTotal)} · Accessories {formatLKR(monthlyData.parts.accessoriesTotal)}
+                </span>
+                <span className="tabular-nums text-muted-foreground">Cash collected {formatLKR(monthlyData.parts.collected)} (included in net cash)</span>
+                {monthlyData.parts.profit != null && <span className="tabular-nums text-muted-foreground">Profit {formatLKR(monthlyData.parts.profit)}</span>}
               </CardContent>
             </Card>
           </div>

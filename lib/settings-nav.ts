@@ -2,7 +2,9 @@ import {
   Bike,
   Building2,
   Gift,
+  Globe,
   Handshake,
+  PackageSearch,
   Percent,
   Lock,
   SlidersHorizontal,
@@ -33,9 +35,11 @@ export type SettingsKey =
   | "commissions"
   | "supplier-commission"
   | "free-items"
+  | "parts"
   | "branches"
   | "vehicle-models"
   | "appearance"
+  | "website"
   | "audit-logs"
 
 export interface SettingsItem {
@@ -116,6 +120,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         canAccess: ownerOnly,
       },
       {
+        key: "parts",
+        title: "Parts Defaults",
+        href: "/dashboard/settings/parts",
+        icon: PackageSearch,
+        description: "Default credit days and margin for spare parts and accessories bought from suppliers.",
+        canAccess: ownerOnly,
+      },
+      {
         key: "free-items",
         title: "Free Items",
         href: "/dashboard/settings/free-items",
@@ -152,6 +164,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         icon: Palette,
         description: "Logo, hero banner and colours of your public showroom.",
         canAccess: (user) => user.role === "OrgAdmin" || user.role === "SuperAdmin",
+      },
+      {
+        key: "website",
+        title: "Website",
+        href: "/dashboard/settings/website",
+        icon: Globe,
+        description: "Hero slides, models, showrooms, monthly payment estimate and links shown on your public website.",
+        canAccess: ownerOnly,
       },
     ],
   },

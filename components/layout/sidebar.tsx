@@ -11,11 +11,13 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  Cog,
   FileText,
   HandCoins,
   HelpCircle,
   LayoutDashboard,
   Landmark,
+  PackageOpen,
   PanelLeft,
   PanelLeftClose,
   ShieldAlert,
@@ -62,6 +64,7 @@ export const navigationItems: NavItem[] = [
     children: [
       { title: "New Sale (POS)", href: "/dashboard/sales/new", anyPermission: ["CREATE_SALE"] },
       { title: "Sales History", href: "/dashboard/sales/history", anyPermission: ["CREATE_SALE"] },
+      { title: "Parts & Accessories Sales", href: "/dashboard/sales/parts", anyPermission: ["CREATE_SALE"] },
       { title: "Advance Payments", href: "/dashboard/sales/advances", anyPermission: ["CREATE_SALE"] },
       {
         title: "Advance Transfers & Reports",
@@ -123,6 +126,30 @@ export const navigationItems: NavItem[] = [
     ],
   },
   {
+    title: "Spare Parts",
+    href: "/dashboard/parts/spare-parts/items",
+    icon: Cog,
+    anyPermission: ["MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK"],
+    children: [
+      { title: "Items", href: "/dashboard/parts/spare-parts/items" },
+      { title: "Stock", href: "/dashboard/parts/spare-parts/stock" },
+      { title: "GRN", href: "/dashboard/parts/spare-parts/grn" },
+      { title: "Stock Report", href: "/dashboard/reports/parts-stock?type=SPARE_PART" },
+    ],
+  },
+  {
+    title: "Accessories",
+    href: "/dashboard/parts/accessories/items",
+    icon: PackageOpen,
+    anyPermission: ["MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK"],
+    children: [
+      { title: "Items", href: "/dashboard/parts/accessories/items" },
+      { title: "Stock", href: "/dashboard/parts/accessories/stock" },
+      { title: "GRN", href: "/dashboard/parts/accessories/grn" },
+      { title: "Stock Report", href: "/dashboard/reports/parts-stock?type=ACCESSORY" },
+    ],
+  },
+  {
     title: "Supplier Management",
     href: "/dashboard/suppliers",
     icon: HandCoins,
@@ -131,7 +158,11 @@ export const navigationItems: NavItem[] = [
       { title: "Suppliers", href: "/dashboard/suppliers/list", anyPermission: ["MANAGE_SUPPLIERS"] },
       // Per bike: pay the supplier after the bike is sold.
       { title: "Supplier Payments", href: "/dashboard/suppliers/bike-payments", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
+      { title: "Parts Supplier Payments", href: "/dashboard/suppliers/parts-payments", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
       { title: "Cheque Management", href: "/dashboard/suppliers/cheques", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
+      // Outside vendors are separate from suppliers.
+      { title: "Outside Vendors", href: "/dashboard/suppliers/vendors", anyPermission: ["MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK"] },
+      { title: "Vendor Purchases", href: "/dashboard/suppliers/vendor-purchases", anyPermission: ["MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK", "MANAGE_SUPPLIER_PAYMENTS"] },
       { title: "Supplier Reports", href: "/dashboard/suppliers/reports", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
       // Dealership income: owner only (the page and server actions enforce it too).
       { title: "Supplier Commission", href: "/dashboard/suppliers/commission", ownerOnly: true },
@@ -144,7 +175,6 @@ export const navigationItems: NavItem[] = [
     anyPermission: ["MANAGE_WARRANTY_SERVICE"],
     children: [
       { title: "Service", href: "/dashboard/services" },
-      { title: "Spare Parts Inventory", href: "/dashboard/services/spare-parts" },
     ],
   },
   { title: "Reports", href: "/dashboard/reports", icon: BarChart3, anyPermission: ["VIEW_REPORTS"] },
@@ -200,6 +230,8 @@ export function SidebarContent({
   const [supplierExpanded, setSupplierExpanded] = React.useState(
     Boolean(pathname?.startsWith("/dashboard/suppliers")),
   )
+  const [sparePartsExpanded, setSparePartsExpanded] = React.useState(Boolean(pathname?.startsWith("/dashboard/parts/spare-parts")))
+  const [accessoriesExpanded, setAccessoriesExpanded] = React.useState(Boolean(pathname?.startsWith("/dashboard/parts/accessories")))
   const [serviceManagementExpanded, setServiceManagementExpanded] = React.useState(
     Boolean(pathname?.startsWith("/dashboard/services")),
   )
@@ -247,6 +279,8 @@ export function SidebarContent({
     if (title === "Received Documents") return documentsExpanded
     if (title === "Sales Management") return salesExpanded
     if (title === "Finance Management") return financeExpanded
+    if (title === "Spare Parts") return sparePartsExpanded
+    if (title === "Accessories") return accessoriesExpanded
     if (title === "Service Management") return serviceManagementExpanded
     if (title === "Supplier Management") return supplierExpanded
     if (title === "Settings") return settingsExpanded
@@ -357,6 +391,8 @@ export function SidebarContent({
                           if (item.title === "Received Documents") setDocumentsExpanded(true)
                           if (item.title === "Sales Management") setSalesExpanded(true)
                           if (item.title === "Finance Management") setFinanceExpanded(true)
+                          if (item.title === "Spare Parts") setSparePartsExpanded(true)
+                          if (item.title === "Accessories") setAccessoriesExpanded(true)
                           if (item.title === "Service Management") setServiceManagementExpanded(true)
                           if (item.title === "Supplier Management") setSupplierExpanded(true)
                           if (item.title === "Settings") setSettingsToggled(true)
@@ -371,6 +407,10 @@ export function SidebarContent({
                           setFinanceExpanded((expanded) => !expanded)
                         } else if (item.title === "Customers") {
                           setCustomersExpanded((expanded) => !expanded)
+                        } else if (item.title === "Spare Parts") {
+                          setSparePartsExpanded((expanded) => !expanded)
+                        } else if (item.title === "Accessories") {
+                          setAccessoriesExpanded((expanded) => !expanded)
                         } else if (item.title === "Service Management") {
                           setServiceManagementExpanded((expanded) => !expanded)
                         } else if (item.title === "Supplier Management") {

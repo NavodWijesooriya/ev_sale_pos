@@ -2,6 +2,9 @@ import { connection } from "next/server"
 import { redirect } from "next/navigation"
 import { getPOSInitialData } from "@/app/actions/sales"
 import { getFinanceCompanies, getInsuranceCompanies } from "@/app/actions/finance"
+import { getPosPartItems } from "@/app/actions/parts-sales"
+import { NewSaleTabs } from "@/components/sales/new-sale-tabs"
+import { PartsSaleForm } from "@/components/sales/parts-sale-form"
 import {
   type CustomerData,
   type InStockVehicle,
@@ -33,10 +36,11 @@ export default async function NewSalePage() {
   // Strip them server-side so they never reach a staff member's browser.
   const canManageCommission = ["OrgAdmin", "SuperAdmin"].includes(session.user.role)
 
-  const [result, financeCompanies, insuranceCompanies] = await Promise.all([
+  const [result, financeCompanies, insuranceCompanies, partItems] = await Promise.all([
     getPOSInitialData(),
     getFinanceCompanies(),
     getInsuranceCompanies(),
+    getPosPartItems().catch(() => []),
   ])
 
   if (!result.success) {
@@ -115,9 +119,11 @@ export default async function NewSalePage() {
         </p>
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">New Sale (POS)</h1>
         <p className="text-sm text-muted-foreground">
-          Select a customer and available vehicle, review any advance deduction, and complete checkout.
+          Sell a bike (with spare parts and accessories on the same invoice if you like), or sell parts and accessories on their own.
         </p>
       </header>
+      <NewSaleTabs
+        bikeSale={
       <NewSaleForm
         vehicles={vehicles}
         customers={customers}
@@ -128,10 +134,21 @@ export default async function NewSalePage() {
         canManageCommission={canManageCommission}
         saleCharges={await loadSaleChargeSettings(prisma, session.user.organizationId)}
         freeItems={await loadActiveFreeItems(prisma, session.user.organizationId)}
+        partItems={partItems}
         fullInsuranceCommission={
           canManageCommission
             ? await loadFullInsuranceCommission(prisma, session.user.organizationId)
             : undefined
+        }
+      />
+        }
+        partsSale={
+          <PartsSaleForm
+            items={partItems}
+            customers={customers.map(({ id, name, phone, nic }) => ({ id, name, phone, nic }))}
+            branches={result.data.branches.map(({ id, name }) => ({ id, name }))}
+            defaultBranchId={session.user.branchId ?? null}
+          />
         }
       />
     </div>
