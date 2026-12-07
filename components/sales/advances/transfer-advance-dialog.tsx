@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { formatLKR } from "@/lib/currency"
+import { nicEquals } from "@/lib/nic"
 import { Badge } from "@/components/ui/badge"
 import {
   transferAdvancePaymentSchema,
@@ -70,28 +71,31 @@ export function TransferAdvanceDialog({
 }: TransferAdvanceDialogProps) {
   const router = useRouter()
   const [isSubmitting, setIsSubmitting] = React.useState(false)
+  const [serverError, setServerError] = React.useState<string | null>(null)
 
   const form = useForm<TransferAdvancePaymentInput>({
     resolver: zodResolver(transferAdvancePaymentSchema),
     defaultValues: {
-      targetCustomerId: advance?.customerId ?? "",
+      targetCustomerId: "",
       targetVehicleId: "",
       transferNote: "",
       sourceNic: "",
-      targetNic: "",
     },
   })
   // Moving the advance to a different customer needs the NIC of both people.
-  const movesToAnotherCustomer = Boolean(advance) && form.watch("targetCustomerId") !== advance?.customerId
+  const targetCustomer = customers.find((c) => c.id === form.watch("targetCustomerId"))
+  const movesToAnotherCustomer = Boolean(targetCustomer)
+  // Not prefilled: typing the full NIC is the verification. Submit stays off until both match.
+  const sourceVerified = nicEquals(advance?.nicNumber, form.watch("sourceNic"))
 
   React.useEffect(() => {
     if (advance && open) {
+      setServerError(null)
       form.reset({
-        targetCustomerId: advance.customerId,
+        targetCustomerId: "",
         targetVehicleId: "",
         transferNote: "",
         sourceNic: "",
-        targetNic: "",
       })
     }
   }, [advance, open, form])
@@ -100,9 +104,11 @@ export function TransferAdvanceDialog({
     if (!advance) return
 
     setIsSubmitting(true)
+    setServerError(null)
     try {
       const result = await transferAdvancePayment(advance.id, values)
       if (!result.success) {
+        setServerError(result.error)
         toast.error(result.error)
         return
       }
@@ -114,6 +120,7 @@ export function TransferAdvanceDialog({
       router.refresh()
     } catch (error) {
       console.error("Advance transfer failed:", error)
+      setServerError("Unable to transfer this advance. Please try again.")
       toast.error("Unable to transfer this advance. Please try again.")
     } finally {
       setIsSubmitting(false)
@@ -133,7 +140,7 @@ export function TransferAdvanceDialog({
             <DialogTitle className="text-lg font-bold">Transfer Advance Balance</DialogTitle>
           </div>
           <DialogDescription className="text-xs">
-            Reallocate this unconsumed deposit to a different vehicle or a different customer. The original record will be marked as Transferred for complete audit tracking.
+            Move this unconsumed deposit to another customer (optionally on a different bike). The original record is kept as Transferred for audit. To switch the bike for the same customer, use Change bike instead.
           </DialogDescription>
         </DialogHeader>
 
@@ -173,11 +180,13 @@ export function TransferAdvanceDialog({
                     <SelectValue placeholder="Select destination customer..." />
                   </SelectTrigger>
                   <SelectContent className="max-h-56">
-                    {customers.map((c) => (
-                      <SelectItem key={c.id} value={c.id} className="text-xs">
-                        {c.name} {c.nic ? `(${c.nic})` : ""} {c.id === advance.customerId ? "• (Current Customer)" : ""}
-                      </SelectItem>
-                    ))}
+                    {customers
+                      .filter((c) => c.id !== advance.customerId)
+                      .map((c) => (
+                        <SelectItem key={c.id} value={c.id} className="text-xs">
+                          {c.name} {c.nic ? `(${c.nic})` : ""}
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
               )}
@@ -192,20 +201,18 @@ export function TransferAdvanceDialog({
           {movesToAnotherCustomer && (
             <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
               <p className="text-[11px] font-medium text-foreground">
-                NIC verification: type the full NIC of each customer to confirm who the money moves between.
+                NIC verification: type the advance holder&apos;s full NIC to confirm the transfer.
               </p>
               <div className="space-y-1.5">
                 <Label htmlFor="sourceNic" className="text-xs font-semibold">
-                  Advance holder NIC ({advance.customerName})
+                  Advance holder&apos;s NIC (full) to confirm ({advance.customerName})
                 </Label>
                 <Input id="sourceNic" autoComplete="off" className="h-9 text-xs" {...form.register("sourceNic")} />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="targetNic" className="text-xs font-semibold">
-                  Receiving customer NIC
-                </Label>
-                <Input id="targetNic" autoComplete="off" className="h-9 text-xs" {...form.register("targetNic")} />
-              </div>
+              <p className="text-xs" data-testid="receiver-nic">
+                <span className="text-muted-foreground">Receiving customer NIC: </span>
+                <span className="font-mono font-medium">{targetCustomer?.nic ?? "not on file"}</span>
+              </p>
             </div>
           )}
 
@@ -213,7 +220,7 @@ export function TransferAdvanceDialog({
           <div className="space-y-1.5">
             <Label htmlFor="targetVehicleId" className="text-xs font-semibold flex items-center gap-1.5">
               <Bike className="size-3.5 text-emerald-600" />
-              <span>Destination Vehicle (Chassis / Unit GRN)</span>
+              <span>Also change bike (optional)</span>
             </Label>
             <Controller
               control={form.control}
@@ -221,11 +228,11 @@ export function TransferAdvanceDialog({
               render={({ field }) => (
                 <Select value={field.value || "NONE"} onValueChange={(val) => field.onChange(val === "NONE" ? "" : val)}>
                   <SelectTrigger id="targetVehicleId" className="h-9 text-xs">
-                    <SelectValue placeholder="Select vehicle or keep as general advance..." />
+                    <SelectValue placeholder="Keep the same bike" />
                   </SelectTrigger>
                   <SelectContent className="max-h-56">
                     <SelectItem value="NONE" className="text-xs font-medium text-muted-foreground">
-                      Keep as General Advance (No specific bike allocated)
+                      Keep the same bike ({advance.chassisNumber ? `VIN: ${advance.chassisNumber}` : advance.bikeModel})
                     </SelectItem>
                     {vehicles.map((v) => (
                       <SelectItem key={v.id} value={v.id} className="text-xs">
@@ -237,7 +244,7 @@ export function TransferAdvanceDialog({
               )}
             />
             <p className="text-[11px] text-muted-foreground">
-              Select an available in-stock electric bike to reserve it for this advance.
+              Leave as is to keep the same bike, or pick an available in-stock bike for the receiving customer.
             </p>
           </div>
 
@@ -255,6 +262,11 @@ export function TransferAdvanceDialog({
             />
           </div>
 
+          {serverError && (
+            <p role="alert" data-testid="transfer-error" className="text-xs font-medium text-destructive">
+              {serverError}
+            </p>
+          )}
           <div className="flex justify-end gap-2 pt-2 border-t">
             <Button
               type="button"
@@ -269,7 +281,7 @@ export function TransferAdvanceDialog({
             <Button
               type="submit"
               size="sm"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !sourceVerified}
               className="text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-xs hover:bg-primary/90"
             >
               <ArrowRightLeft className="size-3.5" />

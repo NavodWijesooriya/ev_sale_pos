@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { MoreHorizontal, Plus, Search, Undo2, Receipt, Bike, Calendar, ArrowRightLeft } from "lucide-react"
+import { MoreHorizontal, Plus, Search, Undo2, Receipt, Bike, Calendar, ArrowRightLeft, Replace } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { Controller, useForm } from "react-hook-form"
 import { toast } from "sonner"
@@ -15,6 +15,7 @@ import type {
   AvailableVehicleOption,
 } from "@/app/actions/advances"
 import { AdvanceFormDialog } from "@/components/sales/advance-form-dialog"
+import { ChangeVehicleDialog } from "@/components/sales/advances/change-vehicle-dialog"
 import { TransferAdvanceDialog } from "@/components/sales/advances/transfer-advance-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -155,6 +156,18 @@ function RefundDialog({
   )
 }
 
+/** The most recent bike change of an advance, shown under its bike. The full list is in Advance Reports. */
+function LastBikeChange({ advance }: { advance: AdvancePaymentRecord }) {
+  const last = advance.vehicleChanges[advance.vehicleChanges.length - 1]
+  if (!last) return null
+  return (
+    <div className="mt-0.5 text-[10px] text-amber-700 dark:text-amber-400" title={last.reason}>
+      Bike changed: {last.fromLabel} → {last.toLabel}
+      {advance.vehicleChanges.length > 1 ? ` (+${advance.vehicleChanges.length - 1} earlier)` : ""}
+    </div>
+  )
+}
+
 function StatusBadge({ status }: { status: string }) {
   if (status === "PENDING") {
     return <Badge variant="outline" className="border-amber-500/30 text-amber-600 bg-amber-500/10">Pending</Badge>
@@ -177,6 +190,7 @@ export function AdvanceTable({ advances, customers, branches, vehicles, models, 
   const [isAddOpen, setIsAddOpen] = React.useState(false)
   const [refundingAdvance, setRefundingAdvance] = React.useState<AdvancePaymentRecord | null>(null)
   const [transferringAdvance, setTransferringAdvance] = React.useState<AdvancePaymentRecord | null>(null)
+  const [changingAdvance, setChangingAdvance] = React.useState<AdvancePaymentRecord | null>(null)
 
   const filteredAdvances = React.useMemo(() => {
     const query = search.trim().toLocaleLowerCase()
@@ -276,6 +290,7 @@ export function AdvanceTable({ advances, customers, branches, vehicles, models, 
                           {advance.chassisNumber}
                         </div>
                         <div className="text-[11px] text-muted-foreground">{advance.bikeModel}</div>
+                        <LastBikeChange advance={advance} />
                       </div>
                     ) : (
                       <div>
@@ -283,6 +298,7 @@ export function AdvanceTable({ advances, customers, branches, vehicles, models, 
                         <div className="text-[11px] text-muted-foreground">
                           {advance.vehicleModelId ? "Model booking (no bike linked yet)" : "General Advance"}
                         </div>
+                        <LastBikeChange advance={advance} />
                       </div>
                     )}
                   </TableCell>
@@ -310,6 +326,13 @@ export function AdvanceTable({ advances, customers, branches, vehicles, models, 
                         }
                       />
                       <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          disabled={advance.status !== "PENDING"}
+                          onClick={() => setChangingAdvance(advance)}
+                        >
+                          <Replace className="size-4 text-primary" />
+                          <span>Change bike</span>
+                        </DropdownMenuItem>
                         <DropdownMenuItem
                           disabled={advance.status !== "PENDING"}
                           onClick={() => setTransferringAdvance(advance)}
@@ -350,6 +373,15 @@ export function AdvanceTable({ advances, customers, branches, vehicles, models, 
         initialCustomers={customers}
         vehicles={vehicles}
         models={models}
+      />
+
+      {/* Change bike */}
+      <ChangeVehicleDialog
+        advance={changingAdvance}
+        vehicles={vehicles}
+        models={models}
+        open={Boolean(changingAdvance)}
+        onOpenChange={(open) => !open && setChangingAdvance(null)}
       />
 
       {/* Transfer Advance Modal */}

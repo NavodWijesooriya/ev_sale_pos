@@ -71,6 +71,7 @@ export type AuditAction =
   | "BANK_DEPOSIT_DELETED"
   | "BANK_ACCOUNT_SAVED"
   | "ADVANCE_TRANSFERRED"
+  | "ADVANCE_VEHICLE_CHANGED"
   | "DMT_UPDATED"
   | "COMMISSION_SETTLEMENT_CHANGED"
   | "FINANCE_RECEIPT_RECORDED"
@@ -171,6 +172,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   BANK_DEPOSIT_DELETED: "Bank deposit deleted",
   BANK_ACCOUNT_SAVED: "Bank account saved",
   ADVANCE_TRANSFERRED: "Customer advance transferred",
+  ADVANCE_VEHICLE_CHANGED: "Customer advance moved to another bike",
   DMT_UPDATED: "DMT / RMV tracking updated",
   COMMISSION_SETTLEMENT_CHANGED: "Commission settlement changed",
   FINANCE_RECEIPT_RECORDED: "Finance payment received",

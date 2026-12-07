@@ -139,6 +139,16 @@ export function AdvanceReportsTable({ advances }: { advances: AdvancePaymentReco
                   </TableCell>
                   <TableCell className="max-w-sm whitespace-normal text-muted-foreground">
                     {advance.paymentDetails || "—"}
+                    {advance.vehicleChanges.map((change) => (
+                      <span
+                        key={change.id}
+                        data-testid="advance-bike-change"
+                        className="mt-1 block text-xs text-amber-700 dark:text-amber-400"
+                      >
+                        Bike changed: {change.fromLabel} → {change.toLabel} by {change.changedByName ?? "staff"}, {change.reason}{" "}
+                        ({new Date(change.changedAt).toLocaleDateString("en-LK", { year: "numeric", month: "short", day: "numeric" })})
+                      </span>
+                    ))}
                   </TableCell>
                 </TableRow>
               ))
