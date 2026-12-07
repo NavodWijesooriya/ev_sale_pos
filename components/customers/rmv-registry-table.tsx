@@ -102,10 +102,6 @@ export function RMVRegistryTable({ sales, dealershipName, canManage, initialFilt
   const [searchQuery, setSearchQuery] = useState("")
   const [filterStatus, setFilterStatus] = useState<RegistryFilter>(focusSaleId ? "all" : initialFilter)
 
-  React.useEffect(() => {
-    if (!focusSaleId) return
-    document.getElementById(`rmv-sale-${focusSaleId}`)?.scrollIntoView({ block: "center", behavior: "smooth" })
-  }, [focusSaleId])
 
   // Statistics calculation
   const stats = useMemo(() => {
@@ -140,6 +136,9 @@ export function RMVRegistryTable({ sales, dealershipName, canManage, initialFilt
   const filteredSales = useMemo(() => {
     const q = searchQuery.toLowerCase().trim()
 
+    // Deep link from a customer profile: that one sale only.
+    if (focusSaleId) return sales.filter((s) => s.id === focusSaleId)
+
     return sales.filter((s) => {
       const v = s.items[0]?.vehicle
       const m = v?.vehicleModel
@@ -161,7 +160,7 @@ export function RMVRegistryTable({ sales, dealershipName, canManage, initialFilt
 
       return nameMatch || phoneMatch || nicMatch || chassisMatch || grnMatch || plateMatch || modelMatch
     })
-  }, [sales, searchQuery, filterStatus])
+  }, [sales, searchQuery, filterStatus, focusSaleId])
 
   const stageCounts = useMemo(() => {
     const counts = { PENDING_AT_RMV: 0, RECEIVED_NOT_HANDED: 0, HANDED_OVER: 0 }
@@ -202,10 +201,21 @@ export function RMVRegistryTable({ sales, dealershipName, canManage, initialFilt
 
   return (
     <div className="space-y-6">
-      {backTo && (
-        <Link href={`/dashboard/customers/${backTo.id}?tab=documents`} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline" data-testid="back-to-customer">
-          <ArrowLeft className="size-3.5" /> Back to {backTo.name}
-        </Link>
+      {(backTo || focusSaleId) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {backTo ? (
+            <Link href={`/dashboard/customers/${backTo.id}?tab=documents`} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline" data-testid="back-to-customer">
+              <ArrowLeft className="size-3.5" /> Back to {backTo.name}
+            </Link>
+          ) : (
+            <span />
+          )}
+          {focusSaleId && (
+            <Link href="/dashboard/documents/rmv" className="text-xs font-medium text-primary hover:underline" data-testid="show-all-rmv">
+              Show all RMV records
+            </Link>
+          )}
+        </div>
       )}
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -227,7 +237,7 @@ export function RMVRegistryTable({ sales, dealershipName, canManage, initialFilt
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={focusSaleId ? "hidden" : "grid grid-cols-2 lg:grid-cols-4 gap-4"}>
         {/* Total Sold */}
         <Card className="border-border/60 shadow-xs">
           <CardHeader className="pb-2 pt-4 px-4 flex flex-row items-center justify-between space-y-0">
@@ -310,7 +320,7 @@ export function RMVRegistryTable({ sales, dealershipName, canManage, initialFilt
 
       {/* Main Filter & Search Bar */}
       <Card className="border-border/60 shadow-xs">
-        <CardHeader className="pb-3 border-b border-border/40">
+        <CardHeader className={focusSaleId ? "hidden" : "pb-3 border-b border-border/40"}>
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
@@ -420,7 +430,7 @@ export function RMVRegistryTable({ sales, dealershipName, canManage, initialFilt
                       {v && (
                         <Link href={`/dashboard/bikes/${v.id}`}>
                           <Button variant="outline" size="sm" className="h-7 text-xs font-semibold">
-                            Bike details & DMT
+                            Bike details & RMV
                           </Button>
                         </Link>
                       )}
