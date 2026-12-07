@@ -74,7 +74,7 @@ export function TransferAdvanceDialog({
   const form = useForm<TransferAdvancePaymentInput>({
     resolver: zodResolver(transferAdvancePaymentSchema),
     defaultValues: {
-      targetCustomerId: advance?.customerId ?? "",
+      targetCustomerId: "",
       targetVehicleId: "",
       transferNote: "",
       sourceNic: "",
@@ -82,12 +82,12 @@ export function TransferAdvanceDialog({
     },
   })
   // Moving the advance to a different customer needs the NIC of both people.
-  const movesToAnotherCustomer = Boolean(advance) && form.watch("targetCustomerId") !== advance?.customerId
+  const movesToAnotherCustomer = Boolean(form.watch("targetCustomerId"))
 
   React.useEffect(() => {
     if (advance && open) {
       form.reset({
-        targetCustomerId: advance.customerId,
+        targetCustomerId: "",
         targetVehicleId: "",
         transferNote: "",
         sourceNic: "",
@@ -133,7 +133,7 @@ export function TransferAdvanceDialog({
             <DialogTitle className="text-lg font-bold">Transfer Advance Balance</DialogTitle>
           </div>
           <DialogDescription className="text-xs">
-            Reallocate this unconsumed deposit to a different vehicle or a different customer. The original record will be marked as Transferred for complete audit tracking.
+            Move this unconsumed deposit to another customer (optionally on a different bike). The original record is kept as Transferred for audit. To switch the bike for the same customer, use Change bike instead.
           </DialogDescription>
         </DialogHeader>
 
@@ -173,11 +173,13 @@ export function TransferAdvanceDialog({
                     <SelectValue placeholder="Select destination customer..." />
                   </SelectTrigger>
                   <SelectContent className="max-h-56">
-                    {customers.map((c) => (
-                      <SelectItem key={c.id} value={c.id} className="text-xs">
-                        {c.name} {c.nic ? `(${c.nic})` : ""} {c.id === advance.customerId ? "• (Current Customer)" : ""}
-                      </SelectItem>
-                    ))}
+                    {customers
+                      .filter((c) => c.id !== advance.customerId)
+                      .map((c) => (
+                        <SelectItem key={c.id} value={c.id} className="text-xs">
+                          {c.name} {c.nic ? `(${c.nic})` : ""}
+                        </SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
               )}
@@ -213,7 +215,7 @@ export function TransferAdvanceDialog({
           <div className="space-y-1.5">
             <Label htmlFor="targetVehicleId" className="text-xs font-semibold flex items-center gap-1.5">
               <Bike className="size-3.5 text-emerald-600" />
-              <span>Destination Vehicle (Chassis / Unit GRN)</span>
+              <span>Also change bike (optional)</span>
             </Label>
             <Controller
               control={form.control}
@@ -221,11 +223,11 @@ export function TransferAdvanceDialog({
               render={({ field }) => (
                 <Select value={field.value || "NONE"} onValueChange={(val) => field.onChange(val === "NONE" ? "" : val)}>
                   <SelectTrigger id="targetVehicleId" className="h-9 text-xs">
-                    <SelectValue placeholder="Select vehicle or keep as general advance..." />
+                    <SelectValue placeholder="Keep the same bike" />
                   </SelectTrigger>
                   <SelectContent className="max-h-56">
                     <SelectItem value="NONE" className="text-xs font-medium text-muted-foreground">
-                      Keep as General Advance (No specific bike allocated)
+                      Keep the same bike ({advance.chassisNumber ? `VIN: ${advance.chassisNumber}` : advance.bikeModel})
                     </SelectItem>
                     {vehicles.map((v) => (
                       <SelectItem key={v.id} value={v.id} className="text-xs">
@@ -237,7 +239,7 @@ export function TransferAdvanceDialog({
               )}
             />
             <p className="text-[11px] text-muted-foreground">
-              Select an available in-stock electric bike to reserve it for this advance.
+              Leave as is to keep the same bike, or pick an available in-stock bike for the receiving customer.
             </p>
           </div>
 

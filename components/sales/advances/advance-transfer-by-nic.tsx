@@ -2,16 +2,27 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { ArrowRightLeft, LoaderCircle, Search } from "lucide-react"
+import { ArrowRightLeft, LoaderCircle, Search, UserPlus } from "lucide-react"
 import { toast } from "sonner"
 import {
   searchAdvanceBalancesByNic,
   transferAdvancePayment,
   type AdvanceTransferHistoryRow,
+  type AdvanceVehicleModelOption,
+  type AvailableVehicleOption,
   type NicAdvanceMatch,
 } from "@/app/actions/advances"
+import { createCustomerOnTheFly } from "@/app/actions/customers"
+import {
+  bikeChoiceLabel,
+  emptyBikeChoice,
+  isBikeChosen,
+  VehiclePicker,
+  type BikeChoice,
+} from "@/components/sales/advances/vehicle-picker"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -58,11 +69,26 @@ function useNicSearch() {
     setResults(null)
     setLoading(false)
   }
-  return { term, setTerm: changeTerm, results, loading, run, reset }
+  /** Shows a customer that was just added, as if the NIC had been searched. */
+  function seed(nextTerm: string, nextResults: NicAdvanceMatch[]) {
+    latestRequest.current++
+    setTerm(nextTerm)
+    setResults(nextResults)
+    setLoading(false)
+  }
+  return { term, setTerm: changeTerm, results, loading, run, reset, seed }
 }
 
 /** Search a customer by NIC, see their unallocated advance, and move part or all of it to another customer. */
-export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHistoryRow[] }) {
+export function AdvanceTransferByNic({
+  history,
+  stock,
+  models,
+}: {
+  history: AdvanceTransferHistoryRow[]
+  stock: AvailableVehicleOption[]
+  models: AdvanceVehicleModelOption[]
+}) {
   const router = useRouter()
   const source = useNicSearch()
   const target = useNicSearch()
@@ -71,6 +97,16 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
   const [amount, setAmount] = React.useState("")
   const [note, setNote] = React.useState("")
   const [saving, setSaving] = React.useState(false)
+  // Optional: move the advance to another bike at the same time (default: keep the same bike).
+  const [changeBike, setChangeBike] = React.useState(false)
+  const [bikeChoice, setBikeChoice] = React.useState<BikeChoice>(emptyBikeChoice)
+  // Quick-add of a receiving customer that is not in the system yet.
+  const [addOpen, setAddOpen] = React.useState(false)
+  const [adding, setAdding] = React.useState(false)
+  const [newName, setNewName] = React.useState("")
+  const [newNic, setNewNic] = React.useState("")
+  const [newPhone, setNewPhone] = React.useState("")
+  const [newAddress, setNewAddress] = React.useState("")
 
   const selectedAdvance = source.results?.flatMap((c) => c.advances).find((a) => a.id === advanceId) ?? null
   const sourceCustomer = source.results?.find((c) => c.advances.some((a) => a.id === advanceId)) ?? null
@@ -80,11 +116,64 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
   // The money only moves when the full NIC of both people was typed (a part of a NIC finds them but does not verify them).
   const sourceVerified = nicEquals(sourceCustomer?.nic, source.term)
   const targetVerified = nicEquals(targetCustomer?.nic, target.term)
-  const canTransfer = sourceVerified && targetVerified && Boolean(selectedAdvance && targetCustomer && targetCustomer.id !== sourceCustomer?.id && amountValid)
+  const sameCustomer = Boolean(targetCustomer && sourceCustomer && targetCustomer.id === sourceCustomer.id)
+  const bikeReady = !changeBike || isBikeChosen(bikeChoice)
+  const canTransfer =
+    sourceVerified && targetVerified && Boolean(selectedAdvance && targetCustomer && !sameCustomer && amountValid && bikeReady)
+  const fromBike = selectedAdvance?.bikeModel ?? ""
+  const toBike = changeBike ? bikeChoiceLabel(bikeChoice, stock, models) : null
 
   function chooseAdvance(id: string, balance: number) {
     setAdvanceId(id)
     setAmount(String(balance))
+    setChangeBike(false)
+    setBikeChoice(emptyBikeChoice)
+  }
+
+  function openAddCustomer() {
+    setNewName("")
+    setNewNic(target.term.trim())
+    setNewPhone("")
+    setNewAddress("")
+    setAddOpen(true)
+  }
+
+  async function addCustomer(e: React.FormEvent) {
+    e.preventDefault()
+    if (!newNic.trim()) {
+      toast.error("Enter the NIC: the transfer is verified with the receiving customer's full NIC.")
+      return
+    }
+    setAdding(true)
+    try {
+      const res = await createCustomerOnTheFly({
+        name: newName.trim(),
+        phone: newPhone.trim(),
+        nic: newNic.trim(),
+        address: newAddress.trim() || null,
+      })
+      if (!res.success || !res.customer) {
+        toast.error(res.error || "Failed to create customer.")
+        return
+      }
+      const created = res.customer
+      if (res.alreadyExisted && !nicEquals(created.nic, newNic)) {
+        toast.error(
+          `A customer with this phone number already exists (${created.name}${created.nic ? `, NIC ${created.nic}` : ""}). Search them by NIC instead.`,
+        )
+        return
+      }
+      target.seed(newNic.trim(), [
+        { id: created.id, name: created.name, nic: created.nic, phone: created.phone, availableBalance: 0, advances: [] },
+      ])
+      setTargetId(created.id)
+      setAddOpen(false)
+      toast.success(`${res.alreadyExisted ? "Found" : "Added"} ${created.name} and selected as the receiver.`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to create customer.")
+    } finally {
+      setAdding(false)
+    }
   }
 
   async function transfer() {
@@ -93,6 +182,8 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
     try {
       const result = await transferAdvancePayment(selectedAdvance.id, {
         targetCustomerId: targetCustomer.id,
+        targetVehicleId: changeBike ? bikeChoice.vehicleId : "",
+        targetVehicleModelId: changeBike ? bikeChoice.modelId : "",
         transferNote: note,
         transferAmount: amountNumber,
         // What was typed in the two NIC searches: the server checks each against the customer found.
@@ -106,6 +197,8 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
       toast.success(
         `Transferred ${money(result.transferred)} to ${targetCustomer.name}. ${money(result.remaining)} left on the source advance.`,
       )
+      setChangeBike(false)
+      setBikeChoice(emptyBikeChoice)
       setAdvanceId("")
       setTargetId("")
       setAmount("")
@@ -215,14 +308,12 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
                 className={cn(
                   "flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm",
                   customer.id === targetId && "border-primary bg-primary/5",
-                  customer.id === sourceCustomer?.id && "opacity-50",
                 )}
               >
                 <input
                   type="radio"
                   name="target-customer"
                   className="accent-[var(--primary)]"
-                  disabled={customer.id === sourceCustomer?.id}
                   checked={customer.id === targetId}
                   onChange={() => setTargetId(customer.id)}
                 />
@@ -232,6 +323,11 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
                 <span className="text-xs text-muted-foreground">holds {money(customer.availableBalance)}</span>
               </label>
             ))}
+            {target.results?.length === 0 && (
+              <Button type="button" variant="outline" size="sm" className="gap-2" onClick={openAddCustomer}>
+                <UserPlus className="size-4" /> Add this customer
+              </Button>
+            )}
 
             <div className="space-y-2 pt-2">
               <Label htmlFor="transfer-amount">3. Amount to transfer (Rs.)</Label>
@@ -252,10 +348,63 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
               )}
               <Label htmlFor="transfer-note">Note (optional)</Label>
               <Input id="transfer-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
-              {selectedAdvance && targetCustomer && !(sourceVerified && targetVerified) && (
+              {sameCustomer && (
+                <p role="alert" className="text-xs font-medium text-destructive">
+                  Same customer — use Change bike instead. (Advance Payments → ⋯ → Change bike, or the table below.)
+                </p>
+              )}
+              {selectedAdvance && targetCustomer && !sameCustomer && !(sourceVerified && targetVerified) && (
                 <p className="text-xs text-amber-600">
                   Verify both customers: type the full NIC of the advance holder and of the receiving customer in the two
                   search boxes. A part of a NIC finds a customer but does not verify them.
+                </p>
+              )}
+              {selectedAdvance && (
+                <div className="space-y-2 rounded-lg border p-3">
+                  <p className="text-sm font-semibold">4. Bike (optional)</p>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="bike-mode"
+                      className="accent-[var(--primary)]"
+                      checked={!changeBike}
+                      onChange={() => setChangeBike(false)}
+                    />
+                    Keep the same bike ({fromBike})
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="bike-mode"
+                      className="accent-[var(--primary)]"
+                      checked={changeBike}
+                      onChange={() => setChangeBike(true)}
+                    />
+                    Also change bike
+                  </label>
+                  {changeBike && (
+                    <VehiclePicker
+                      vehicles={stock}
+                      models={models}
+                      value={bikeChoice}
+                      onChange={setBikeChoice}
+                      currentVehicleId={selectedAdvance.vehicleId}
+                      idPrefix="transfer-bike"
+                    />
+                  )}
+                </div>
+              )}
+              {selectedAdvance && targetCustomer && !sameCustomer && (
+                <p className="rounded-md bg-muted/50 p-2 text-xs" data-testid="transfer-summary">
+                  <span className="font-semibold">{sourceCustomer?.name}</span> →{" "}
+                  <span className="font-semibold">{targetCustomer.name}</span>,{" "}
+                  {toBike ? (
+                    <>
+                      {fromBike} → <span className="font-semibold">{toBike}</span>
+                    </>
+                  ) : (
+                    <>same bike ({fromBike})</>
+                  )}
                 </p>
               )}
               <Button type="button" onClick={transfer} disabled={!canTransfer || saving}>
@@ -278,6 +427,7 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
                 <TableHead>Date</TableHead>
                 <TableHead>From</TableHead>
                 <TableHead>To</TableHead>
+                <TableHead>Vehicle</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead>By</TableHead>
                 <TableHead>Note</TableHead>
@@ -286,7 +436,7 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
             <TableBody>
               {history.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                     No transfers yet.
                   </TableCell>
                 </TableRow>
@@ -300,6 +450,17 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
                   <TableCell>
                     {row.toCustomer} <span className="font-mono text-xs text-muted-foreground">{row.toNic ?? ""}</span>
                   </TableCell>
+                  <TableCell className="max-w-56 text-xs" data-testid="transfer-vehicle">
+                    {!row.fromVehicle && !row.toVehicle ? (
+                      "-"
+                    ) : row.vehicleChanged ? (
+                      <>
+                        {row.fromVehicle} → <span className="font-semibold">{row.toVehicle}</span>
+                      </>
+                    ) : (
+                      <>{row.toVehicle ?? row.fromVehicle} (same bike)</>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right">{money(row.amount)}</TableCell>
                   <TableCell>{row.transferredBy ?? "-"}</TableCell>
                   <TableCell className="max-w-56 truncate" title={row.note ?? ""}>
@@ -311,6 +472,43 @@ export function AdvanceTransferByNic({ history }: { history: AdvanceTransferHist
           </Table>
         </CardContent>
       </Card>
+
+      <Dialog open={addOpen} onOpenChange={(next) => !adding && setAddOpen(next)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add receiving customer</DialogTitle>
+            <DialogDescription>
+              The transfer is verified with the receiver&apos;s full NIC. A NIC already used by another customer is refused.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={addCustomer} className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="recv-name">Full name *</Label>
+              <Input id="recv-name" required value={newName} onChange={(e) => setNewName(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="recv-nic">NIC *</Label>
+              <Input id="recv-nic" required value={newNic} onChange={(e) => setNewNic(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="recv-phone">Phone *</Label>
+              <Input id="recv-phone" type="tel" required value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="recv-address">Address</Label>
+              <Input id="recv-address" value={newAddress} onChange={(e) => setNewAddress(e.target.value)} />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAddOpen(false)} disabled={adding}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={adding}>
+                {adding && <LoaderCircle className="size-4 animate-spin" />} Save &amp; select
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

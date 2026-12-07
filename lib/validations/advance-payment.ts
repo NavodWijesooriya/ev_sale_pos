@@ -26,9 +26,26 @@ export const refundAdvancePaymentSchema = z.object({
 
 export type RefundAdvancePaymentInput = z.infer<typeof refundAdvancePaymentSchema>
 
+export const changeAdvanceVehicleSchema = z
+  .object({
+    /** The AVAILABLE bike to move the advance to. Empty with a model id means "no specific bike (model only)". */
+    newVehicleId: z.string().trim().optional().or(z.literal("")),
+    newVehicleModelId: z.string().trim().optional().or(z.literal("")),
+    reason: z.string().trim().min(3, "Enter the reason for changing the bike.").max(500),
+  })
+  .refine((v) => Boolean(v.newVehicleId) || Boolean(v.newVehicleModelId), {
+    message: "Choose a bike, or a bike model.",
+    path: ["newVehicleId"],
+  })
+
+export type ChangeAdvanceVehicleInput = z.infer<typeof changeAdvanceVehicleSchema>
+
 export const transferAdvancePaymentSchema = z.object({
   targetCustomerId: z.string().trim().min(1, "Select a destination customer."),
+  /** Optional: move the advance to another AVAILABLE bike. Empty (and no model) keeps the advance's current bike. */
   targetVehicleId: z.string().trim().optional().or(z.literal("")),
+  /** Optional: book a bike model only (no specific bike). Ignored when a bike is chosen. */
+  targetVehicleModelId: z.string().trim().optional().or(z.literal("")),
   transferNote: z.string().trim().max(1000).optional().or(z.literal("")),
   /** Part of the advance to move; leave out to transfer the whole remaining balance. */
   transferAmount: z.number().finite().positive("Enter an amount above zero.").optional(),

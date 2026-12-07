@@ -4,7 +4,9 @@ import { ArrowRightLeft } from "lucide-react"
 import {
   getAdvancePayments,
   getAdvanceTransferHistory,
+  getAdvancePaymentFormOptions,
   getAdvanceTransferOptions,
+  getAvailableVehicles,
   type PendingAdvanceTransferRecord,
 } from "@/app/actions/advances"
 import { AdvanceTransferByNic } from "@/components/sales/advances/advance-transfer-by-nic"
@@ -26,19 +28,23 @@ export default async function AdvanceTransfersPage() {
     redirect("/login?callbackUrl=/dashboard/sales/advances/transfers")
   }
 
-  const [{ customers, vehicles }, allAdvances, history] = await Promise.all([
+  const [{ customers, vehicles }, allAdvances, history, stock, formOptions] = await Promise.all([
     getAdvanceTransferOptions(),
     getAdvancePayments(),
     getAdvanceTransferHistory(),
+    getAvailableVehicles(),
+    getAdvancePaymentFormOptions(),
   ])
   const advances: PendingAdvanceTransferRecord[] = allAdvances
     .filter((advance) => advance.status === "PENDING")
-    .map(({ id, customerId, customerName, nicNumber, bikeModel, amount, advanceDate }) => ({
+    .map(({ id, customerId, customerName, nicNumber, bikeModel, vehicleId, vehicleModelId, amount, advanceDate }) => ({
       id,
       customerId,
       customerName,
       nicNumber,
       bikeModel,
+      vehicleId,
+      vehicleModelId,
       amount,
       advanceDate,
     }))
@@ -48,7 +54,7 @@ export default async function AdvanceTransfersPage() {
       <header>
         <h1 className="text-2xl font-bold tracking-tight">Advance Transfers</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Reallocate an unconsumed customer advance to another customer or available vehicle.
+          Move an unconsumed customer advance to another customer, optionally on a different bike. To switch the bike for the same customer, use Change bike.
         </p>
       </header>
 
@@ -66,12 +72,14 @@ export default async function AdvanceTransfersPage() {
         </CardContent>
       </Card>
 
-      <AdvanceTransferByNic history={history} />
+      <AdvanceTransferByNic history={history} stock={stock} models={formOptions.models} />
 
       <AdvanceTransferTable
         advances={advances}
         customers={customers}
         vehicles={vehicles}
+        stock={stock}
+        models={formOptions.models}
       />
     </div>
   )

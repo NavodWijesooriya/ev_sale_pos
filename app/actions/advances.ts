@@ -1,6 +1,6 @@
 "use server"
 
-import { AdvancePaymentStatus, VehicleStatus } from "@prisma/client"
+import { AdvancePaymentStatus, VehicleStatus, type AdvanceVehicleChange } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { getAuthSession } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
@@ -8,7 +8,10 @@ import { recordAudit } from "@/lib/audit"
 import { nicEquals } from "@/lib/nic"
 import { normalizeTin, optionalTinSchema } from "@/lib/validations/tin"
 import { branchFilter, hasPermission } from "@/lib/permissions"
+import { bikeLabel, claimBikeForAdvance, claimModelForAdvance, releaseBikeFromAdvance } from "@/lib/advance-vehicle-server"
 import {
+  changeAdvanceVehicleSchema,
+  type ChangeAdvanceVehicleInput,
   createAdvancePaymentSchema,
   type CreateAdvancePaymentInput,
   refundAdvancePaymentSchema,
@@ -56,6 +59,18 @@ export interface AdvancePaymentRecord {
   branchId: string
   paymentDetails: string
   status: AdvancePaymentStatus
+  /** Every time the bike on this advance was changed, oldest first. */
+  vehicleChanges: AdvanceVehicleChangeRecord[]
+}
+
+export interface AdvanceVehicleChangeRecord {
+  id: string
+  advanceId: string
+  changedAt: string
+  fromLabel: string
+  toLabel: string
+  reason: string
+  changedByName: string | null
 }
 
 export interface AdvanceRefundRecord {
@@ -96,6 +111,8 @@ export interface PendingAdvanceTransferRecord {
   customerName: string
   nicNumber: string
   bikeModel: string
+  vehicleId?: string | null
+  vehicleModelId?: string | null
   amount: number
   advanceDate: string
 }
@@ -190,6 +207,7 @@ export async function transferAdvancePayment(
           id: true,
           customerId: true,
           vehicleId: true,
+          vehicleModelId: true,
           nicNumber: true,
           tinNumber: true,
           bikeModel: true,
@@ -223,66 +241,59 @@ export async function transferAdvancePayment(
       })
       if (!targetCustomer) throw new Error("The selected customer could not be found.")
 
-      const targetVehicleId = parsedInput.data.targetVehicleId?.trim() || null
-      let targetVehicle: {
-        id: string
-        chassisNumber: string
-        unitGrnNumber: string | null
-        vehicleModel: { brand: string; modelName: string }
-      } | null = null
-      if (targetVehicleId) {
-        targetVehicle = await tx.vehicle.findFirst({
-          where: {
-            id: targetVehicleId,
-            organizationId,
-            status: VehicleStatus.AVAILABLE,
-          },
-          select: {
-            id: true,
-            chassisNumber: true,
-            unitGrnNumber: true,
-            vehicleModel: {
-              select: { brand: true, modelName: true },
-            },
-          },
-        })
-        if (!targetVehicle) throw new Error("The selected vehicle is no longer available.")
-      }
-
-      const targetBikeModel = targetVehicle
-        ? `${targetVehicle.vehicleModel.brand} ${targetVehicle.vehicleModel.modelName} · ${targetVehicle.unitGrnNumber || targetVehicle.chassisNumber}`.trim()
-        : sourceAdvance.bikeModel
-
-      const isSameCustomer = targetCustomer.id === sourceAdvance.customerId
-      const isSameVehicle = targetVehicle ? targetVehicle.id === sourceAdvance.vehicleId : !sourceAdvance.vehicleId
-
-      if (isSameCustomer && isSameVehicle) {
-        throw new Error("Choose a different customer or vehicle for the transfer.")
+      // A transfer moves the money to ANOTHER customer. Moving it within the same customer is a bike change.
+      // Enforced here, not only in the screens.
+      if (targetCustomer.id === sourceAdvance.customerId) {
+        throw new Error("Same customer — use Change bike instead.")
       }
 
       // Moving money to another customer needs the NIC of both people (same check as Transfer by NIC).
       // Enforced here, not only in the screens: a missing or wrong NIC stops the transfer.
-      if (!isSameCustomer) {
-        if (!nicEquals(sourceAdvance.nicNumber, parsedInput.data.sourceNic)) {
-          throw new Error(
-            `Enter the advance holder's full NIC (${sourceAdvance.customer.name}) to verify the transfer. A part of the NIC is not enough.`,
-          )
-        }
-        if (!targetCustomer.nic) {
-          throw new Error(
-            `${targetCustomer.name} has no NIC on file, so the transfer cannot be verified. Add the customer's NIC first.`,
-          )
-        }
-        if (!nicEquals(targetCustomer.nic, parsedInput.data.targetNic)) {
-          throw new Error(
-            `Enter the receiving customer's full NIC (${targetCustomer.name}) to verify the transfer. A part of the NIC is not enough.`,
-          )
-        }
+      if (!nicEquals(sourceAdvance.nicNumber, parsedInput.data.sourceNic)) {
+        throw new Error(
+          `Enter the advance holder's full NIC (${sourceAdvance.customer.name}) to verify the transfer. A part of the NIC is not enough.`,
+        )
       }
+      if (!targetCustomer.nic) {
+        throw new Error(
+          `${targetCustomer.name} has no NIC on file, so the transfer cannot be verified. Add the customer's NIC first.`,
+        )
+      }
+      if (!nicEquals(targetCustomer.nic, parsedInput.data.targetNic)) {
+        throw new Error(
+          `Enter the receiving customer's full NIC (${targetCustomer.name}) to verify the transfer. A part of the NIC is not enough.`,
+        )
+      }
+
+      // The bike: kept by default; optionally another AVAILABLE bike (or a model only), under the same rules as Change bike.
+      const requestedVehicleId = parsedInput.data.targetVehicleId?.trim() || null
+      const requestedModelId = parsedInput.data.targetVehicleModelId?.trim() || null
+      const sourceVehicle = sourceAdvance.vehicleId
+        ? await tx.vehicle.findFirst({
+            where: { id: sourceAdvance.vehicleId, organizationId },
+            select: { chassisNumber: true, unitGrnNumber: true, vehicleModel: { select: { brand: true, modelName: true } } },
+          })
+        : null
+      const fromBikeLabel = sourceVehicle ? bikeLabel(sourceVehicle) : sourceAdvance.bikeModel
+      let destBike: { vehicleId: string | null; vehicleModelId: string | null; bikeModel: string } = {
+        vehicleId: sourceAdvance.vehicleId,
+        vehicleModelId: sourceAdvance.vehicleModelId,
+        bikeModel: sourceAdvance.bikeModel,
+      }
+      let bikeChanged = false
+      if (requestedVehicleId && requestedVehicleId !== sourceAdvance.vehicleId) {
+        // The source advance keeps its own bike until it is fully transferred, so it is not a "holder" to ignore here.
+        destBike = await claimBikeForAdvance(tx, { organizationId, vehicleId: requestedVehicleId, excludeAdvanceIds: [] })
+        bikeChanged = true
+      } else if (!requestedVehicleId && requestedModelId && requestedModelId !== sourceAdvance.vehicleModelId) {
+        destBike = await claimModelForAdvance(tx, { organizationId, vehicleModelId: requestedModelId })
+        bikeChanged = true
+      }
+      const toBikeLabel = destBike.bikeModel
 
       const transferNote = parsedInput.data.transferNote?.trim() || ""
       const movedNote = `${isFull ? "Transferred" : `Partly transferred (${amount.toFixed(2)})`} to ${targetCustomer.name}${
-        targetVehicle ? ` (Vehicle: ${targetVehicle.chassisNumber})` : ""
+        bikeChanged ? ` (bike ${fromBikeLabel} → ${toBikeLabel})` : ""
       }: ${transferNote || "Balance reallocated"}`
       const sourceNotes = sourceAdvance.notes ? `${sourceAdvance.notes} | ${movedNote}` : movedNote
       const remaining = isFull ? 0 : round2(sourceAdvance.amount - amount)
@@ -312,11 +323,12 @@ export async function transferAdvancePayment(
         data: {
           organizationId,
           customerId: targetCustomer.id,
-          vehicleId: targetVehicle ? targetVehicle.id : null,
+          vehicleId: destBike.vehicleId,
+          vehicleModelId: destBike.vehicleModelId,
           nicNumber: targetCustomer.nic ?? sourceAdvance.nicNumber,
-          // A TIN belongs to the person who gave it: it only follows the advance when the customer stays the same.
-          tinNumber: isSameCustomer ? sourceAdvance.tinNumber : null,
-          bikeModel: targetBikeModel,
+          // A TIN belongs to the person who gave it, so it does not follow the advance to another customer.
+          tinNumber: null,
+          bikeModel: destBike.bikeModel,
           amount,
           advanceDate: sourceAdvance.advanceDate,
           branchId: sourceAdvance.branchId,
@@ -339,8 +351,17 @@ export async function transferAdvancePayment(
           fromCustomerId: sourceAdvance.customerId,
           createdById: userId,
           createdByName: user.name,
+          fromVehicleId: sourceAdvance.vehicleId,
+          toVehicleId: destBike.vehicleId,
+          fromVehicleLabel: fromBikeLabel,
+          toVehicleLabel: toBikeLabel,
         },
       })
+
+      // A full transfer with a different bike lets go of the old one (the source advance no longer holds it).
+      if (bikeChanged && isFull) {
+        await releaseBikeFromAdvance(tx, { organizationId, vehicleId: sourceAdvance.vehicleId, stillHeldByAdvanceIds: [destinationAdvance.id] })
+      }
 
       await recordAudit(
         tx,
@@ -350,7 +371,7 @@ export async function transferAdvancePayment(
           entityType: "AdvancePayment",
           entityId: sourceAdvance.id,
           branchId: sourceAdvance.branchId,
-          description: `Transferred ${amount.toFixed(2)} from ${sourceAdvance.customer.name} (${sourceAdvance.nicNumber}) to ${targetCustomer.name} (${targetCustomer.nic ?? "no NIC"}); ${remaining.toFixed(2)} left on the source advance`,
+          description: `Transferred ${amount.toFixed(2)} from ${sourceAdvance.customer.name} (${sourceAdvance.nicNumber}) to ${targetCustomer.name} (${targetCustomer.nic ?? "no NIC"})${bikeChanged ? `, bike ${fromBikeLabel} → ${toBikeLabel}` : ""}; ${remaining.toFixed(2)} left on the source advance`,
         },
       )
 
@@ -371,6 +392,126 @@ export async function transferAdvancePayment(
   }
 }
 
+/**
+ * Moves a pending advance to another bike (or to a bike model only) for the SAME customer. The amount, receipt and
+ * customer stay as they are. Needs the same permission as taking an advance (CREATE_SALE): no money moves.
+ */
+export async function changeAdvanceVehicle(
+  id: string,
+  input: ChangeAdvanceVehicleInput,
+): Promise<{ success: true; from: string; to: string } | { success: false; error: string }> {
+  let auth: Awaited<ReturnType<typeof requireOrganizationUser>>
+  try {
+    auth = await requireOrganizationUser()
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : "Not allowed." }
+  }
+  const { organizationId, userId, user } = auth
+  const advanceId = typeof id === "string" ? id.trim() : ""
+  if (!advanceId) return { success: false, error: "Select a valid advance payment." }
+
+  const parsed = changeAdvanceVehicleSchema.safeParse(input)
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Choose the new bike and enter a reason." }
+  }
+  const newVehicleId = parsed.data.newVehicleId?.trim() || null
+  const newModelId = parsed.data.newVehicleModelId?.trim() || null
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      // Row lock: a change, a transfer, a refund and a sale on the same advance run one after the other.
+      await tx.$queryRaw`SELECT id FROM "AdvancePayment" WHERE id = ${advanceId} AND "organizationId" = ${organizationId} FOR UPDATE`
+
+      const advance = await tx.advancePayment.findFirst({
+        where: {
+          id: advanceId,
+          organizationId,
+          status: AdvancePaymentStatus.PENDING,
+          sale: null,
+          ...branchFilter(user),
+        },
+        select: {
+          id: true,
+          vehicleId: true,
+          vehicleModelId: true,
+          bikeModel: true,
+          branchId: true,
+          customer: { select: { name: true } },
+          vehicle: { select: { chassisNumber: true, unitGrnNumber: true, vehicleModel: { select: { brand: true, modelName: true } } } },
+        },
+      })
+      if (!advance) {
+        throw new Error("The bike can only be changed on a pending advance that is not used in a sale, refunded or transferred.")
+      }
+
+      const fromLabel = advance.vehicle ? bikeLabel(advance.vehicle) : advance.bikeModel
+      if (newVehicleId && newVehicleId === advance.vehicleId) throw new Error("The advance already has this bike.")
+
+      const next = newVehicleId
+        ? await claimBikeForAdvance(tx, { organizationId, vehicleId: newVehicleId, excludeAdvanceIds: [advance.id] })
+        : await claimModelForAdvance(tx, { organizationId, vehicleModelId: newModelId as string })
+      if (!newVehicleId && !advance.vehicleId && next.vehicleModelId === advance.vehicleModelId) {
+        throw new Error("The advance is already booked for this bike model.")
+      }
+
+      const reason = parsed.data.reason.trim()
+      const note = `Bike changed: ${fromLabel} → ${next.label} by ${user.name}, ${reason}`
+      // Compare-and-set on the bike we read: fails if anything changed the advance meanwhile.
+      const updated = await tx.advancePayment.updateMany({
+        where: {
+          id: advance.id,
+          organizationId,
+          status: AdvancePaymentStatus.PENDING,
+          sale: null,
+          vehicleId: advance.vehicleId,
+        },
+        data: {
+          vehicleId: next.vehicleId,
+          vehicleModelId: next.vehicleModelId,
+          bikeModel: next.bikeModel,
+        },
+      })
+      if (updated.count !== 1) throw new Error("This advance was just updated. Refresh and try again.")
+
+      await releaseBikeFromAdvance(tx, { organizationId, vehicleId: advance.vehicleId, stillHeldByAdvanceIds: [advance.id] })
+
+      await tx.advanceVehicleChange.create({
+        data: {
+          advanceId: advance.id,
+          fromVehicleId: advance.vehicleId,
+          toVehicleId: next.vehicleId,
+          fromLabel,
+          toLabel: next.label,
+          reason,
+          changedById: userId,
+          changedByName: user.name,
+        },
+      })
+      await recordAudit(
+        tx,
+        { id: userId, name: user.name, organizationId, branchId: user.branchId },
+        {
+          action: "ADVANCE_VEHICLE_CHANGED",
+          entityType: "AdvancePayment",
+          entityId: advance.id,
+          branchId: advance.branchId,
+          description: note,
+        },
+      )
+      return { from: fromLabel, to: next.label }
+    })
+
+    revalidatePath("/dashboard/sales/advances")
+    revalidatePath("/dashboard/sales/advances/reports")
+    revalidatePath("/dashboard/sales/advances/transfers")
+    revalidatePath("/dashboard/sales/new")
+    return { success: true, ...result }
+  } catch (error) {
+    console.error("changeAdvanceVehicle error:", error)
+    return { success: false, error: error instanceof Error ? error.message : "Unable to change the bike on this advance." }
+  }
+}
+
 export interface NicAdvanceMatch {
   id: string
   name: string
@@ -378,7 +519,14 @@ export interface NicAdvanceMatch {
   phone: string
   /** Pending advances that are not yet used by a sale. */
   availableBalance: number
-  advances: Array<{ id: string; amount: number; advanceDate: string; bikeModel: string }>
+  advances: Array<{
+    id: string
+    amount: number
+    advanceDate: string
+    bikeModel: string
+    vehicleId: string | null
+    vehicleModelId: string | null
+  }>
 }
 
 /** Finds customers by (part of) their NIC with the unallocated advance balance each one holds. */
@@ -396,7 +544,7 @@ export async function searchAdvanceBalancesByNic(nic: string): Promise<NicAdvanc
       phone: true,
       advancePayments: {
         where: { status: AdvancePaymentStatus.PENDING, sale: null, ...branchFilter(user) },
-        select: { id: true, amount: true, advanceDate: true, bikeModel: true },
+        select: { id: true, amount: true, advanceDate: true, bikeModel: true, vehicleId: true, vehicleModelId: true },
         orderBy: { advanceDate: "asc" },
       },
     },
@@ -415,6 +563,8 @@ export async function searchAdvanceBalancesByNic(nic: string): Promise<NicAdvanc
       amount: a.amount,
       advanceDate: a.advanceDate.toISOString(),
       bikeModel: a.bikeModel,
+      vehicleId: a.vehicleId,
+      vehicleModelId: a.vehicleModelId,
     })),
   }))
 }
@@ -429,6 +579,10 @@ export interface AdvanceTransferHistoryRow {
   amount: number
   note: string | null
   transferredBy: string | null
+  /** Bike before the transfer and after it; equal when the bike stayed the same. Empty on transfers made before bikes were tracked. */
+  fromVehicle: string | null
+  toVehicle: string | null
+  vehicleChanged: boolean
 }
 
 /** Every advance transfer, newest first. Branch-assigned staff only see their own branch's transfers. */
@@ -453,6 +607,9 @@ export async function getAdvanceTransferHistory(): Promise<AdvanceTransferHistor
     amount: row.transferAmount,
     note: row.note,
     transferredBy: row.createdByName,
+    fromVehicle: row.fromVehicleLabel,
+    toVehicle: row.toVehicleLabel,
+    vehicleChanged: Boolean(row.fromVehicleLabel && row.toVehicleLabel && row.fromVehicleLabel !== row.toVehicleLabel),
   }))
 }
 
@@ -464,6 +621,7 @@ export async function getAdvancePayments(): Promise<AdvancePaymentRecord[]> {
       customer: { select: { name: true } },
       vehicle: { select: { chassisNumber: true } },
       staff: { select: { name: true } },
+      vehicleChanges: { orderBy: { changedAt: "asc" } },
     },
     orderBy: [{ advanceDate: "desc" }, { id: "desc" }],
   })
@@ -488,6 +646,15 @@ export async function getAdvancePayments(): Promise<AdvancePaymentRecord[]> {
     branchId: advance.branchId,
     paymentDetails: advance.paymentDetails,
     status: advance.status,
+    vehicleChanges: ((advance.vehicleChanges ?? []) as AdvanceVehicleChange[]).map((change) => ({
+      id: change.id,
+      advanceId: change.advanceId,
+      changedAt: change.changedAt.toISOString(),
+      fromLabel: change.fromLabel,
+      toLabel: change.toLabel,
+      reason: change.reason,
+      changedByName: change.changedByName,
+    })),
   }))
 }
 
@@ -835,6 +1002,9 @@ export interface AvailableVehicleOption {
   batterySerialNumber?: string | null
   branchId: string
   branchName: string
+  /** Set when a pending advance already holds this bike (it cannot be given to another advance). */
+  heldByAdvanceId: string | null
+  heldByCustomer: string | null
   vehicleModel: {
     id: string
     brand: string
@@ -845,6 +1015,12 @@ export interface AvailableVehicleOption {
 
 export async function getAvailableVehicles(): Promise<AvailableVehicleOption[]> {
   const { organizationId } = await requireOrganizationUser()
+
+  const holders = await prisma.advancePayment.findMany({
+    where: { organizationId, status: AdvancePaymentStatus.PENDING, sale: null, vehicleId: { not: null } },
+    select: { id: true, vehicleId: true, customer: { select: { name: true } } },
+  })
+  const holderByVehicle = new Map(holders.map((h) => [h.vehicleId as string, h]))
 
   const vehicles = await prisma.vehicle.findMany({
     where: {
@@ -880,6 +1056,8 @@ export async function getAvailableVehicles(): Promise<AvailableVehicleOption[]> 
     batterySerialNumber: v.batterySerialNumber,
     branchId: v.branchId,
     branchName: v.branch.name,
+    heldByAdvanceId: holderByVehicle.get(v.id)?.id ?? null,
+    heldByCustomer: holderByVehicle.get(v.id)?.customer.name ?? null,
     vehicleModel: {
       id: v.vehicleModel.id,
       brand: v.vehicleModel.brand,

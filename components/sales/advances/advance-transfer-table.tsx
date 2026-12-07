@@ -2,12 +2,14 @@
 
 import * as React from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { ArrowRightLeft } from "lucide-react"
+import { ArrowRightLeft, Replace } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { Controller, useForm } from "react-hook-form"
 import { toast } from "sonner"
 import {
   transferAdvancePayment,
+  type AdvanceVehicleModelOption,
+  type AvailableVehicleOption,
   type AdvanceTransferCustomerOption,
   type AdvanceTransferVehicleOption,
   type PendingAdvanceTransferRecord,
@@ -20,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { ChangeVehicleDialog } from "@/components/sales/advances/change-vehicle-dialog"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -46,6 +49,9 @@ interface AdvanceTransferTableProps {
   advances: PendingAdvanceTransferRecord[]
   customers: AdvanceTransferCustomerOption[]
   vehicles: AdvanceTransferVehicleOption[]
+  /** Stock for the Change bike dialog (with the showroom and who holds each bike). */
+  stock: AvailableVehicleOption[]
+  models: AdvanceVehicleModelOption[]
 }
 
 function TransferAdvanceDialog({
@@ -65,13 +71,9 @@ function TransferAdvanceDialog({
   const form = useForm<TransferAdvancePaymentInput>({
     resolver: zodResolver(transferAdvancePaymentSchema),
     defaultValues: {
-      targetCustomerId: advance?.customerId ?? "",
-      targetVehicleId:
-        vehicles.find(
-          (vehicle) =>
-            `${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName}`.toLocaleLowerCase() ===
-            advance?.bikeModel.trim().toLocaleLowerCase(),
-        )?.id ?? "",
+      targetCustomerId: "",
+      // Empty keeps the advance's current bike.
+      targetVehicleId: "",
     },
   })
 
@@ -106,7 +108,8 @@ function TransferAdvanceDialog({
           <DialogTitle>Transfer advance</DialogTitle>
           <DialogDescription>
             Transfer {formatLKR(advance?.amount)} from {advance?.customerName} ({advance?.bikeModel}).
-            The current advance will be marked transferred and a new pending advance created.
+            The current advance is kept as transferred and a new pending advance is created for the other customer.
+            To switch the bike for the same customer, use Change bike.
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={form.handleSubmit(onSubmit)} noValidate>
@@ -130,11 +133,13 @@ function TransferAdvanceDialog({
                       <SelectValue placeholder="Choose a customer" />
                     </SelectTrigger>
                     <SelectContent>
-                      {customers.map((customer) => (
-                        <SelectItem key={customer.id} value={customer.id}>
-                          {customer.name}{customer.nic ? ` · ${customer.nic}` : ""}
-                        </SelectItem>
-                      ))}
+                      {customers
+                        .filter((customer) => customer.id !== advance?.customerId)
+                        .map((customer) => (
+                          <SelectItem key={customer.id} value={customer.id}>
+                            {customer.name}{customer.nic ? ` · ${customer.nic}` : ""}
+                          </SelectItem>
+                        ))}
                     </SelectContent>
                   </Select>
                   {fieldState.error && (
@@ -148,15 +153,15 @@ function TransferAdvanceDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="advance-transfer-vehicle">Destination available vehicle</Label>
+            <Label htmlFor="advance-transfer-vehicle">Also change bike (optional)</Label>
             <Controller
               name="targetVehicleId"
               control={form.control}
               render={({ field, fieldState }) => (
                 <>
                   <Select
-                    value={field.value}
-                    onValueChange={(value) => field.onChange(value ?? "")}
+                    value={field.value || "__keep__"}
+                    onValueChange={(value) => field.onChange(!value || value === "__keep__" ? "" : value)}
                   >
                     <SelectTrigger
                       id="advance-transfer-vehicle"
@@ -164,9 +169,10 @@ function TransferAdvanceDialog({
                       aria-invalid={Boolean(fieldState.error)}
                       onBlur={field.onBlur}
                     >
-                      <SelectValue placeholder="Choose an available vehicle" />
+                      <SelectValue placeholder="Keep the same bike" />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="__keep__">Keep the same bike</SelectItem>
                       {vehicles.map((vehicle) => (
                         <SelectItem key={vehicle.id} value={vehicle.id}>
                           {vehicle.vehicleModel.brand} {vehicle.vehicleModel.modelName}
@@ -199,8 +205,7 @@ function TransferAdvanceDialog({
               disabled={
                 form.formState.isSubmitting ||
                 !advance ||
-                customers.length === 0 ||
-                vehicles.length === 0
+                customers.length === 0
               }
             >
               {form.formState.isSubmitting ? "Transferring..." : "Confirm Transfer"}
@@ -216,8 +221,12 @@ export function AdvanceTransferTable({
   advances,
   customers,
   vehicles,
+  stock,
+  models,
 }: AdvanceTransferTableProps) {
   const [selectedAdvance, setSelectedAdvance] =
+    React.useState<PendingAdvanceTransferRecord | null>(null)
+  const [changingAdvance, setChangingAdvance] =
     React.useState<PendingAdvanceTransferRecord | null>(null)
 
   return (
@@ -253,7 +262,17 @@ export function AdvanceTransferTable({
                   <TableCell className="text-right font-medium tabular-nums">
                     {formatLKR(advance.amount)}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="space-x-2 text-right">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-2"
+                      onClick={() => setChangingAdvance(advance)}
+                    >
+                      <Replace className="size-4" />
+                      Change bike
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
@@ -277,6 +296,15 @@ export function AdvanceTransferTable({
           </TableBody>
         </Table>
       </div>
+      <ChangeVehicleDialog
+        advance={changingAdvance}
+        vehicles={stock}
+        models={models}
+        open={Boolean(changingAdvance)}
+        onOpenChange={(open) => {
+          if (!open) setChangingAdvance(null)
+        }}
+      />
       <TransferAdvanceDialog
         key={selectedAdvance?.id ?? "no-transfer"}
         advance={selectedAdvance}

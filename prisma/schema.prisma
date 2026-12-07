@@ -868,6 +868,7 @@ model AdvancePayment {
   sale      Sale?
   refunds   AdvanceRefund[]
   transfers AdvanceTransfer[] @relation("AdvanceTransferFrom")
+  vehicleChanges AdvanceVehicleChange[]
 
   @@index([organizationId, status])
   @@index([customerId, status])
@@ -887,6 +888,23 @@ model AdvanceRefund {
   @@index([advanceId, refundDate])
 }
 
+/// A pending advance moved to another bike (or to a bike model only) for the same customer. Immutable history.
+model AdvanceVehicleChange {
+  id            String         @id @default(uuid())
+  advanceId     String
+  advance       AdvancePayment @relation(fields: [advanceId], references: [id], onDelete: Cascade)
+  fromVehicleId String?
+  toVehicleId   String?
+  fromLabel     String
+  toLabel       String
+  reason        String
+  changedById   String?
+  changedByName String?
+  changedAt     DateTime       @default(now())
+
+  @@index([advanceId, changedAt])
+}
+
 model AdvanceTransfer {
   id             String         @id @default(uuid())
   fromAdvanceId  String
@@ -901,6 +919,11 @@ model AdvanceTransfer {
   fromCustomerId String?
   createdById    String?
   createdByName  String?
+  // The bike before and after the transfer (equal when the bike stayed the same). Labels keep history readable.
+  fromVehicleId    String?
+  toVehicleId      String?
+  fromVehicleLabel String?
+  toVehicleLabel   String?
 
   @@index([fromAdvanceId, transferDate])
   @@index([toCustomerId, transferDate])
