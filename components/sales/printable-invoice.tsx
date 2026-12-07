@@ -2,14 +2,14 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { ArrowLeft, Download, Printer, Zap } from "lucide-react"
+import { ArrowLeft, Download, Printer } from "lucide-react"
 import { PaymentMethod, FinanceStatus } from "@prisma/client"
 import { Button } from "@/components/ui/button"
 import { formatLKR } from "@/lib/currency"
 import { extendedWarrantyPrice, saleWarrantyOptions } from "@/lib/validations/new-sale"
 import { downloadDocumentPdf } from "@/lib/download-document-pdf"
 import { DEFAULT_INVOICE_TERMS, type InvoiceOrganization } from "@/lib/invoice-branding"
-import { brandVars, InvoiceStyles } from "@/components/sales/invoice-styles"
+import { brandVars, InvoiceHero, InvoiceStyles } from "@/components/sales/invoice-styles"
 import { toast } from "sonner"
 import type { PartInvoiceLine } from "@/lib/parts-sale"
 
@@ -107,7 +107,7 @@ interface PrintableInvoiceProps {
   sale: InvoiceSaleData
 }
 
-const mono = 'ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace'
+
 
 function Money({ value, testId, strong }: { value: number; testId?: string; strong?: boolean }) {
   return (
@@ -117,14 +117,14 @@ function Money({ value, testId, strong }: { value: number; testId?: string; stro
   )
 }
 
-function SumRow({ label, value, testId, minus, sub }: { label: string; value: number; testId?: string; minus?: boolean; sub?: boolean }) {
+function TRow({ label, value, testId, minus, sub }: { label: string; value: number; testId?: string; minus?: boolean; sub?: boolean }) {
   return (
-    <div className={`iv-sum-row${sub ? " sub" : ""}`}>
+    <div className={`iv-t-row${minus ? " minus" : ""}${sub ? " sub" : ""}`}>
       <span>{label}</span>
-      <strong>
+      <b>
         {minus ? "− " : ""}
         <Money value={value} testId={testId} />
-      </strong>
+      </b>
     </div>
   )
 }
@@ -203,6 +203,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
   const payments = (sale.payments ?? []).filter((p) => p.amount > 0)
   const doNumber = sale.deliveryOrder?.doNumber
 
+  const hasDeductions = discount > 0 || advanceDeduction > 0 || isFinance
   const handlePrint = () => window.print()
 
   const handleDownloadPdf = async () => {
@@ -220,6 +221,15 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
       setIsDownloading(false)
     }
   }
+
+  const heroMeta: Array<[string, string | null | undefined]> = [
+    ["Issue date", formattedSaleDate],
+    ["Payment", isFinance ? financeCompanyName : String(sale.paymentMethod ?? "Cash")],
+    ["Sales officer", sale.soldBy.name || sale.soldBy.email],
+    ["Branch", sale.branch.name],
+  ]
+  const first = sale.items[0]?.vehicle
+  const insuranceLabel = thirdPartyInsurance > 0 ? "Third-party" : null
 
   return (
     <main className="invoice-page iv-page">
@@ -269,348 +279,300 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
           </div>
         )}
 
-        {/* Header */}
-        <header className="iv-header">
-          <div className="iv-brand">
-            {org.logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img className="iv-logo" src={org.logoUrl} alt={`${dealerName} logo`} />
-            ) : (
-              <div className="iv-logo-fallback" aria-hidden="true">
-                <Zap size={24} color="#ffffff" />
+        <InvoiceHero
+          org={org}
+          dealerName={dealerName}
+          addressLine={[sale.branch.name, sale.branch.location].filter(Boolean).join(" · ")}
+          phone={phone}
+          title={title}
+          number={invoiceNumber}
+          status={status}
+          meta={heroMeta}
+        />
+
+        <div className="iv-body">
+          {/* Bill to / delivery & registration */}
+          <section className="iv-cards" aria-label="Invoice parties">
+            <div className="iv-card">
+              <p className="iv-label">Bill to</p>
+              <h3>{sale.customer.name}</h3>
+              <dl className="iv-kv">
+                <dt>Phone</dt>
+                <dd>{sale.customer.phone}</dd>
+                {sale.customer.nic && (
+                  <>
+                    <dt>NIC / Passport</dt>
+                    <dd>{sale.customer.nic}</dd>
+                  </>
+                )}
+                {sale.tinNumber && (
+                  <>
+                    <dt>TIN</dt>
+                    <dd data-testid="invoice-tin">{sale.tinNumber}</dd>
+                  </>
+                )}
+                {sale.customer.address && (
+                  <>
+                    <dt>Address</dt>
+                    <dd>{sale.customer.address}</dd>
+                  </>
+                )}
+                {sale.customer.email && (
+                  <>
+                    <dt>Email</dt>
+                    <dd>{sale.customer.email}</dd>
+                  </>
+                )}
+              </dl>
+            </div>
+            <div className="iv-card">
+              <p className="iv-label">Delivery &amp; registration</p>
+              <h3>
+                {first ? `${first.vehicleModel.brand} ${first.vehicleModel.modelName}${first.color ? ` · ${first.color}` : ""}` : "Vehicle"}
+              </h3>
+              <dl className="iv-kv">
+                <dt>Warranty</dt>
+                <dd>
+                  {sale.warrantyOption || "Standard manufacturer warranty"}
+                  {first?.warrantyPeriod ? ` · ${first.warrantyPeriod}` : ""}
+                </dd>
+                {(sale.freeServices ?? 0) > 0 && (
+                  <>
+                    <dt>Free services</dt>
+                    <dd>{sale.freeServices} visits</dd>
+                  </>
+                )}
+                {rmvCharge > 0 && (
+                  <>
+                    <dt>RMV</dt>
+                    <dd>Handled by dealer</dd>
+                  </>
+                )}
+                {insuranceLabel && (
+                  <>
+                    <dt>Insurance</dt>
+                    <dd>{insuranceLabel}</dd>
+                  </>
+                )}
+                {sale.insuranceOfficeName && (
+                  <>
+                    <dt>Insurance office</dt>
+                    <dd data-testid="invoice-insurance-office">{sale.insuranceOfficeName}</dd>
+                  </>
+                )}
+                {isFinance && sale.financeOfficeName && (
+                  <>
+                    <dt>Finance office</dt>
+                    <dd data-testid="invoice-finance-office">{sale.financeOfficeName}</dd>
+                  </>
+                )}
+              </dl>
+            </div>
+          </section>
+
+          {/* Vehicle(s) */}
+          <section className="iv-section" aria-label="Vehicle">
+            <div className="iv-section-head">
+              <span className="iv-label">Vehicle{sale.items.length > 1 ? `s (${sale.items.length})` : ""}</span>
+              <span className="iv-label">Amounts in LKR</span>
+            </div>
+            {sale.items.map((item) => {
+              const v = item.vehicle
+              const grn = v.unitGrnNumber || v.grn?.grnNumber
+              const specs: Array<[string, string, boolean]> = [
+                ["Colour", v.color || "Standard", false],
+                ...(v.year ? ([["Year", String(v.year), false]] as Array<[string, string, boolean]>) : []),
+                ...(grn ? ([["GRN no.", grn, true]] as Array<[string, string, boolean]>) : []),
+                ["Chassis no.", v.chassisNumber, true],
+                ...(v.motorNumber ? ([[`Motor no.${v.motorPower ? ` · ${v.motorPower}` : ""}`, v.motorNumber, true]] as Array<[string, string, boolean]>) : []),
+                ...(v.batterySerialNumber ? ([["Battery serial", v.batterySerialNumber, true]] as Array<[string, string, boolean]>) : []),
+              ]
+              return (
+                <div key={item.id} className="iv-vehicle" style={{ marginBottom: sale.items.length > 1 ? "8px" : 0 }}>
+                  <div className="iv-vbar" />
+                  <div className="iv-vmain">
+                    <div className="iv-vtitle">
+                      <h2>
+                        {v.vehicleModel.brand} {v.vehicleModel.modelName}
+                      </h2>
+                      <div className="price iv-money">{formatLKR(item.price)}</div>
+                    </div>
+                    <div className="iv-specs">
+                      {specs.map(([k, val, isMono]) => (
+                        <div key={k} className="iv-spec">
+                          <span>{k}</span>
+                          <b className={isMono ? "iv-mono" : undefined}>{val}</b>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+            {free.length > 0 && (
+              <div className="iv-chips" data-testid="invoice-free-items">
+                <span className="iv-label" style={{ marginRight: "4px" }}>Complimentary</span>
+                {free.map((name) => (
+                  <span key={name} className="iv-chip">
+                    {name}
+                  </span>
+                ))}
               </div>
             )}
-            <div style={{ minWidth: 0 }}>
-              <h1 className="iv-name">{dealerName}</h1>
-              <div className="iv-contact">
-                <div>
-                  {sale.branch.name}
-                  {sale.branch.location ? ` · ${sale.branch.location}` : ""}
-                </div>
-                {(phone || org.email) && (
-                  <div>
-                    {phone ? `Tel ${phone}` : ""}
-                    {phone && org.email ? " · " : ""}
-                    {org.email ?? ""}
-                  </div>
-                )}
-                {(org.brNumber || org.vatNumber) && (
-                  <div>
-                    {org.brNumber ? `BR ${org.brNumber}` : ""}
-                    {org.brNumber && org.vatNumber ? " · " : ""}
-                    {org.vatNumber ? `VAT ${org.vatNumber}` : ""}
-                  </div>
-                )}
-                {org.websiteDisplay && <div>{org.websiteDisplay}</div>}
+          </section>
+
+          {/* Parts & accessories (sold parts only) */}
+          {partLines.length > 0 && (
+            <section className="iv-section" aria-label="Parts and accessories" data-testid="invoice-parts-section">
+              <div className="iv-section-head">
+                <span className="iv-label">Spare parts &amp; accessories</span>
               </div>
-            </div>
-          </div>
-
-          <div className="iv-title-block">
-            <h2 className="iv-title">{title}</h2>
-            <p className="iv-number" style={{ fontFamily: mono }}>{invoiceNumber}</p>
-            <p className="iv-meta">{formattedSaleDate}</p>
-            <p className="iv-meta">Payment · {sale.paymentMethod ?? "Cash"}</p>
-            <span className="iv-pill" data-testid="invoice-status-pill">
-              <span className="iv-pill-dot" aria-hidden="true" />
-              {status}
-            </span>
-          </div>
-        </header>
-
-        {/* Bill to / sale details */}
-        <section className="iv-cards" aria-label="Invoice parties">
-          <div className="iv-card">
-            <p className="iv-label">Bill to</p>
-            <h3>{sale.customer.name}</h3>
-            <dl className="iv-kv" style={{ margin: 0 }}>
-              <dt>Phone</dt>
-              <dd>{sale.customer.phone}</dd>
-              {sale.customer.nic && (
-                <>
-                  <dt>NIC / Passport</dt>
-                  <dd>{sale.customer.nic}</dd>
-                </>
-              )}
-              {sale.tinNumber && (
-                <>
-                  <dt>TIN</dt>
-                  <dd data-testid="invoice-tin">{sale.tinNumber}</dd>
-                </>
-              )}
-              {sale.customer.address && (
-                <>
-                  <dt>Address</dt>
-                  <dd>{sale.customer.address}</dd>
-                </>
-              )}
-              {sale.customer.email && (
-                <>
-                  <dt>Email</dt>
-                  <dd>{sale.customer.email}</dd>
-                </>
-              )}
-              {sale.insuranceOfficeName && (
-                <>
-                  <dt>Insurance office</dt>
-                  <dd data-testid="invoice-insurance-office">{sale.insuranceOfficeName}</dd>
-                </>
-              )}
-            </dl>
-          </div>
-          <div className="iv-card">
-            <p className="iv-label">Sale details</p>
-            <h3>{sale.branch.name}</h3>
-            <dl className="iv-kv" style={{ margin: 0 }}>
-              <dt>Sales officer</dt>
-              <dd>{sale.soldBy.name || sale.soldBy.email}</dd>
-              <dt>Invoice no.</dt>
-              <dd style={{ fontFamily: mono }}>{invoiceNumber}</dd>
-              <dt>Issue date</dt>
-              <dd>{formattedSaleDate}</dd>
-              {sale.branch.location && (
-                <>
-                  <dt>Branch</dt>
-                  <dd>{sale.branch.location}</dd>
-                </>
-              )}
-            </dl>
-          </div>
-        </section>
-
-        {/* Vehicle */}
-        <section className="iv-section" aria-label="Vehicle">
-          <div className="iv-section-head">
-            <span className="iv-label">Vehicle{sale.items.length > 1 ? `s (${sale.items.length})` : ""}</span>
-            <span className="iv-label" style={{ letterSpacing: "0.08em" }}>Amounts in LKR</span>
-          </div>
-          <table className="iv-table" style={{ tableLayout: "fixed" }}>
-            <thead>
-              <tr>
-                <th>Model &amp; details</th>
-                <th className="r" style={{ width: "30%" }}>Unit price</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sale.items.map((item) => {
-                const v = item.vehicle
-                const specs: Array<[string, string]> = [
-                  ["Colour", v.color || "Standard"],
-                  ...(v.year ? ([["Year", String(v.year)]] as Array<[string, string]>) : []),
-                  ["Chassis no.", v.chassisNumber],
-                  ...(v.motorNumber ? ([["Motor no.", `${v.motorNumber}${v.motorPower ? ` · ${v.motorPower}` : ""}`]] as Array<[string, string]>) : []),
-                  ...(v.batterySerialNumber ? ([["Battery serial", v.batterySerialNumber]] as Array<[string, string]>) : []),
-                  ...(v.unitGrnNumber || v.grn?.grnNumber ? ([["GRN no.", (v.unitGrnNumber || v.grn?.grnNumber) as string]] as Array<[string, string]>) : []),
-                ]
-                return (
-                  <tr key={item.id}>
-                    <td>
-                      <div className="iv-vehicle-name">
-                        {v.vehicleModel.brand} {v.vehicleModel.modelName}
-                      </div>
-                      <div className="iv-specs">
-                        {specs.map(([k, val]) => (
-                          <div key={k} style={{ overflowWrap: "anywhere" }}>
-                            <span className="k">{k} · </span>
-                            <span style={{ fontFamily: k === "Chassis no." || k === "Battery serial" || k === "Motor no." ? mono : undefined, fontSize: k === "GRN no." ? "10px" : undefined }}>
-                              {val}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="r" style={{ fontWeight: 600, fontSize: "14px" }}>
-                      <Money value={item.price} />
-                    </td>
+              <table className="iv-table" style={{ tableLayout: "fixed" }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: "15%" }}>SKU</th>
+                    <th>Item</th>
+                    <th className="r" style={{ width: "7%" }}>Qty</th>
+                    <th className="r" style={{ width: "16%" }}>Unit price</th>
+                    <th className="r" style={{ width: "13%" }}>Discount</th>
+                    <th className="r" style={{ width: "16%" }}>Total</th>
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
-          {free.length > 0 && (
-            <div className="iv-chips" data-testid="invoice-free-items">
-              <span className="iv-label" style={{ marginRight: "2px" }}>Complimentary</span>
-              {free.map((name) => (
-                <span key={name} className="iv-chip">
-                  {name}
-                </span>
-              ))}
-            </div>
+                </thead>
+                <tbody>
+                  {partLines.map((line) => (
+                    <tr key={line.id}>
+                      <td className="iv-mono iv-muted" style={{ fontSize: "10.5px", overflowWrap: "anywhere" }}>{line.sku}</td>
+                      <td>{line.itemName}</td>
+                      <td className="r">{line.quantity}</td>
+                      <td className="r"><Money value={line.unitPrice} /></td>
+                      <td className="r">{line.discount > 0 ? <Money value={line.discount} /> : "—"}</td>
+                      <td className="r"><Money value={line.lineTotal} strong /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <span hidden data-testid="invoice-parts-total">{formatLKR(partLines.reduce((sum, l) => sum + l.lineTotal, 0))}</span>
+            </section>
           )}
-        </section>
 
-        {/* Parts & accessories (sold parts only) */}
-        {partLines.length > 0 && (
-          <section className="iv-section" aria-label="Parts and accessories" data-testid="invoice-parts-section">
-            <div className="iv-section-head">
-              <span className="iv-label">Parts &amp; accessories</span>
-            </div>
-            <table className="iv-table" style={{ tableLayout: "fixed" }}>
-              <thead>
-                <tr>
-                  <th style={{ width: "15%" }}>SKU</th>
-                  <th>Item</th>
-                  <th className="c" style={{ width: "7%" }}>Qty</th>
-                  <th className="r" style={{ width: "15%" }}>Unit price</th>
-                  <th className="r" style={{ width: "12%" }}>Discount</th>
-                  <th className="r" style={{ width: "16%" }}>Line total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {partLines.map((line) => (
-                  <tr key={line.id}>
-                    <td style={{ fontFamily: mono, fontSize: "10.5px", overflowWrap: "anywhere" }}>{line.sku}</td>
-                    <td>{line.itemName}</td>
-                    <td className="c">{line.quantity}</td>
-                    <td className="r"><Money value={line.unitPrice} /></td>
-                    <td className="r">{line.discount > 0 ? <Money value={line.discount} /> : "–"}</td>
-                    <td className="r" style={{ fontWeight: 600 }}><Money value={line.lineTotal} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div style={{ textAlign: "right", marginTop: "6px", fontSize: "12px" }}>
-              <span className="iv-muted">Parts &amp; accessories total </span>
-              <strong data-testid="invoice-parts-total"><Money value={partLines.reduce((sum, l) => sum + l.lineTotal, 0)} /></strong>
-            </div>
-          </section>
-        )}
-
-        {/* Totals, settlement, warranty, terms, signatures: never split across pages */}
-        <div className="iv-bottom">
-          <div className="iv-bottom-grid">
-            <div>
-              <p className="iv-label">Payment settlement</p>
-              <div style={{ marginTop: "6px", fontSize: "11.5px" }}>
-                {isFinance ? (
-                  <dl className="iv-kv" style={{ margin: 0, gridTemplateColumns: "120px 1fr" }}>
-                    <dt>Type</dt>
-                    <dd>Finance sale</dd>
-                    <dt>Finance company</dt>
-                    <dd>{financeCompanyName}</dd>
-                    {sale.financeOfficeName && (
-                      <>
-                        <dt>Office</dt>
-                        <dd data-testid="invoice-finance-office">{sale.financeOfficeName}</dd>
-                      </>
-                    )}
-                    {doNumber && (
-                      <>
-                        <dt>DO no.</dt>
-                        <dd>{doNumber}</dd>
-                      </>
-                    )}
-                    <dt>Finance amount</dt>
-                    <dd><Money value={financeAmount} /></dd>
-                    <dt>Down payment</dt>
-                    <dd><Money value={downPaymentPaid} /></dd>
-                    {additionalDue > 0 && (
-                      <>
-                        <dt>Additional down payment{additionalBalance > 0 ? " due" : " (paid)"}</dt>
-                        <dd data-testid="invoice-additional-down-payment">
-                          <Money value={additionalBalance > 0 ? additionalBalance : additionalDue} />
-                        </dd>
-                      </>
-                    )}
-                    {sale.financeDetail && sale.financeDetail.balanceAmount != null && (
-                      <>
-                        <dt>Finance balance owed</dt>
-                        <dd>
-                          <Money value={sale.financeDetail.balanceAmount} /> ({sale.financeDetail.status})
-                        </dd>
-                      </>
-                    )}
-                  </dl>
-                ) : (
-                  payments.length === 0 && <div>{sale.paymentMethod || "Cash"}</div>
-                )}
-                {payments.length > 0 && (
-                  <div style={{ marginTop: "6px" }}>
-                    {payments.map((p) => (
-                      <div key={p.id} style={{ display: "flex", justifyContent: "space-between", gap: "8px", color: "#4b5563" }}>
-                        <span>
-                          {p.paymentMethod ?? "Payment"}
-                          {p.chequeNumber ? ` · Ref ${p.chequeNumber}` : ""}
-                          {p.bankName ? ` · ${p.bankName}` : ""}
-                        </span>
-                        <Money value={p.amount} />
-                      </div>
-                    ))}
-                  </div>
-                )}
+          {/* Settlement, totals, signatures, terms: never split across pages */}
+          <div className="iv-bottom">
+            <div className="iv-bottom-grid">
+              <div>
+                <div className="iv-info">
+                  <p className="iv-label">Payment settlement</p>
+                  {isFinance ? (
+                    <dl className="iv-kv" style={{ marginTop: "6px", gridTemplateColumns: "118px 1fr" }}>
+                      <dt>Type</dt>
+                      <dd>Finance sale</dd>
+                      <dt>Finance company</dt>
+                      <dd>{financeCompanyName}</dd>
+                      {doNumber && (
+                        <>
+                          <dt>DO no.</dt>
+                          <dd>{doNumber}</dd>
+                        </>
+                      )}
+                      <dt>Finance amount</dt>
+                      <dd><Money value={financeAmount} /></dd>
+                      <dt>Down payment</dt>
+                      <dd><Money value={downPaymentPaid} /></dd>
+                      {additionalDue > 0 && (
+                        <>
+                          <dt>Additional down payment{additionalBalance > 0 ? " due" : " (paid)"}</dt>
+                          <dd data-testid="invoice-additional-down-payment">
+                            <Money value={additionalBalance > 0 ? additionalBalance : additionalDue} />
+                          </dd>
+                        </>
+                      )}
+                      {sale.financeDetail && sale.financeDetail.balanceAmount != null && (
+                        <>
+                          <dt>Finance balance owed</dt>
+                          <dd>
+                            <Money value={sale.financeDetail.balanceAmount} /> ({sale.financeDetail.status})
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                  ) : payments.length === 0 ? (
+                    <p>
+                      {sale.paymentMethod || "Cash"} · <Money value={paidNow} />
+                    </p>
+                  ) : null}
+                  {payments.length > 0 && (
+                    <div style={{ marginTop: "6px", fontSize: "11.5px" }}>
+                      {payments.map((p) => (
+                        <div key={p.id} style={{ display: "flex", justifyContent: "space-between", gap: "8px", color: "#334155" }}>
+                          <span>
+                            {p.paymentMethod ?? "Payment"}
+                            {p.chequeNumber ? ` · Ref ${p.chequeNumber}` : ""}
+                            {p.bankName ? ` · ${p.bankName}` : ""}
+                          </span>
+                          <Money value={p.amount} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="small">Received by {sale.soldBy.name || sale.soldBy.email} on {formattedSaleDate}</p>
+                </div>
               </div>
 
-              <p className="iv-label" style={{ marginTop: "14px" }}>Warranty</p>
-              <div style={{ marginTop: "4px", fontSize: "11.5px" }}>
-                <div style={{ fontWeight: 600 }}>{sale.warrantyOption || "Standard manufacturer warranty"}</div>
-                {sale.items[0]?.vehicle.warrantyPeriod && (
-                  <div className="iv-muted">Vehicle warranty: {sale.items[0].vehicle.warrantyPeriod}</div>
-                )}
-                {(sale.freeServices ?? 0) > 0 && <div className="iv-muted">Free services included: {sale.freeServices}</div>}
+              <div className="iv-totals">
+                <div className="iv-t-rows">
+                  <TRow label="Vehicle price" value={itemSubtotal} />
+                  {warrantyCharge > 0 && <TRow label="Extended warranty" value={warrantyCharge} />}
+                  {additionalCharges > 0 && <TRow label="Additional charges" value={additionalCharges} />}
+                  {partsTotal > 0 && <TRow label="Parts & accessories" value={partsTotal} testId="invoice-parts-line-total" />}
+                  {rmvCharge > 0 && <TRow label="RMV charges" value={rmvCharge} testId="invoice-rmv-charge" />}
+                  {thirdPartyInsurance > 0 && <TRow label="Third-party insurance" value={thirdPartyInsurance} testId="invoice-third-party-insurance" />}
+                  {hasDeductions && <TRow label="Grand total" value={grandTotal} testId="invoice-grand-total" sub />}
+                  {discount > 0 && <TRow label="Discount" value={discount} minus />}
+                  {advanceDeduction > 0 && <TRow label="Advance deducted" value={advanceDeduction} minus />}
+                  {isFinance && <TRow label={`Finance amount${partsTotal > 0 ? " (bike only)" : ""}`} value={financeAmount} minus />}
+                  {isFinance && doNumber && (
+                    <div className="iv-t-row">
+                      <span>DO no.</span>
+                      <b>{doNumber}</b>
+                    </div>
+                  )}
+                </div>
+                <div className="iv-grand">
+                  <span>{isFinance ? "Customer payable" : hasDeductions ? "Total payable" : "Grand total"}</span>
+                  <b data-testid={hasDeductions ? undefined : "invoice-grand-total"}>{formatLKR(totalPayable)}</b>
+                </div>
+                <div className="iv-paid">
+                  <span>{isFinance ? "Paid now (down payment)" : "Paid now"}</span>
+                  <b className="iv-money">{formatLKR(paidNow)}</b>
+                </div>
+                <div className={`iv-due${balanceDue > 0 ? " owing" : ""}`}>
+                  <span>Balance due</span>
+                  <span className="iv-money" data-testid="invoice-balance-due">{formatLKR(balanceDue)}</span>
+                </div>
               </div>
             </div>
 
-            <div>
-              <div className="iv-sum">
-                <SumRow label="Vehicle price" value={itemSubtotal} />
-                {warrantyCharge > 0 && <SumRow label="Extended warranty" value={warrantyCharge} />}
-                {additionalCharges > 0 && <SumRow label="Additional charges" value={additionalCharges} />}
-                {partsTotal > 0 && <SumRow label="Parts & accessories" value={partsTotal} testId="invoice-parts-line-total" />}
-                {rmvCharge > 0 && <SumRow label="RMV charges" value={rmvCharge} testId="invoice-rmv-charge" />}
-                {thirdPartyInsurance > 0 && (
-                  <SumRow label="Third-party insurance" value={thirdPartyInsurance} testId="invoice-third-party-insurance" />
-                )}
-                <SumRow label="Grand total" value={grandTotal} testId="invoice-grand-total" sub />
-                {discount > 0 && <SumRow label="Discount" value={discount} minus />}
-                {advanceDeduction > 0 && <SumRow label="Advance deducted" value={advanceDeduction} minus />}
-                {isFinance && <SumRow label={`Finance amount${partsTotal > 0 ? " (bike only)" : ""}`} value={financeAmount} minus />}
+            <section className="iv-sign" aria-label="Acknowledgements">
+              <div>
+                Customer signature · Date: ____ / ____ / ______
+                <b>{sale.customer.name}</b>
               </div>
-              <div className="iv-total">
-                <span className="iv-label" style={{ color: "#111827" }}>
-                  {isFinance ? "Customer payable" : "Total payable"}
-                </span>
-                <span className="amt iv-money">{formatLKR(totalPayable)}</span>
+              <div>
+                Authorized signature
+                <b>
+                  {dealerName} · {sale.soldBy.name || sale.soldBy.email}
+                </b>
               </div>
-              <div className="iv-sum-row" style={{ marginTop: "6px", padding: "3px 12px" }}>
-                <span>{isFinance ? "Paid now (down payment)" : "Paid now"}</span>
-                <strong><Money value={paidNow} /></strong>
-              </div>
-              <div className={`iv-balance${balanceDue > 0 ? " due" : ""}`}>
-                <span>Balance due</span>
-                <span className="iv-money" data-testid="invoice-balance-due">{formatLKR(balanceDue)}</span>
-              </div>
+            </section>
+
+            <p className="iv-terms">{terms}</p>
+            <div className="iv-foot">
+              <span className="iv-thanks">Thank you for choosing {org.businessName}! ⚡</span>
+              <span>
+                {invoiceNumber} · Powered by Code GN
+              </span>
             </div>
           </div>
-
-          <p className="iv-terms">
-            <strong style={{ color: "#4b5563" }}>Terms &amp; conditions. </strong>
-            {terms}
-          </p>
-
-          <section className="iv-sign" aria-label="Acknowledgements">
-            <div>
-              <div className="line" />
-              <div className="who">Customer signature</div>
-              <div className="sub">{sale.customer.name} · Date: ____ / ____ / ________</div>
-            </div>
-            <div>
-              <div className="line" />
-              <div className="who">Authorized signature</div>
-              <div className="sub">{sale.soldBy.name || sale.soldBy.email} · {sale.branch.name}</div>
-            </div>
-          </section>
-
-          <p className="iv-muted" style={{ textAlign: "center", marginTop: "14px", fontSize: "12px" }}>
-            Thank you for choosing {org.businessName}.
-          </p>
         </div>
-
-        <footer className="iv-footer">
-          <span>
-            {invoiceNumber} · Sale ref {sale.id.slice(0, 8)}
-          </span>
-          <span>Powered by Code GN</span>
-        </footer>
       </article>
     </main>
   )

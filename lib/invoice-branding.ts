@@ -1,6 +1,6 @@
 /** Branding and legal details printed on invoices. Pure: shared by the server page and the print components. */
 
-export const FALLBACK_BRAND_COLOR = "#0f5132"
+export const FALLBACK_BRAND_COLOR = "#0f766e"
 
 export const DEFAULT_INVOICE_TERMS =
   "Goods once sold are not returnable or refundable. Warranty applies to manufacturing defects only, as stated on the warranty card, and is void for misuse, accidents or unauthorised repairs. Please check the vehicle and accessories before taking delivery."
@@ -17,6 +17,20 @@ export function brandTint(hex: string, alpha: number): string {
   const g = parseInt(color.slice(3, 5), 16)
   const b = parseInt(color.slice(5, 7), 16)
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+/** Mix a #rrggbb colour with white (t > 0) or black (t < 0): t in [-1, 1]. */
+export function shadeHex(hex: string, t: number): string {
+  const color = safeBrandColor(hex)
+  const target = t >= 0 ? 255 : 0
+  const k = Math.abs(t)
+  const ch = (i: number) => {
+    const v = parseInt(color.slice(i, i + 2), 16)
+    return Math.round(v + (target - v) * k)
+      .toString(16)
+      .padStart(2, "0")
+  }
+  return `#${ch(1)}${ch(3)}${ch(5)}`
 }
 
 function cleanHost(value: string | null | undefined): string | null {
