@@ -248,6 +248,11 @@ export async function updateDealershipAppearance(input: {
   email?: string
   website?: string
   invoiceTerms?: string
+  phone2?: string
+  address?: string
+  tagline?: string
+  primaryColor?: string
+  secondaryColor?: string
 }) {
   try {
     const supabase = await createClient()
@@ -272,6 +277,13 @@ export async function updateDealershipAppearance(input: {
       return { success: false, message: "Dealership name must be at least 2 characters." }
     }
 
+    const hex = /^#[0-9a-fA-F]{6}$/
+    for (const colour of [input.primaryColor, input.secondaryColor]) {
+      if (colour !== undefined && colour.trim() !== "" && !hex.test(colour.trim())) {
+        return { success: false, message: "Colours must be a hex value like #123a7a." }
+      }
+    }
+
     await prisma.organization.update({
       where: { id: dealershipUser.organizationId },
       data: {
@@ -283,6 +295,11 @@ export async function updateDealershipAppearance(input: {
         ...(input.vatNumber !== undefined ? { vatNumber: input.vatNumber.trim().slice(0, 50) || null } : {}),
         ...(input.email !== undefined ? { email: input.email.trim().slice(0, 150) || null } : {}),
         ...(input.website !== undefined ? { website: input.website.trim().slice(0, 150) || null } : {}),
+        ...(input.phone2 !== undefined ? { phone2: input.phone2.trim().slice(0, 40) || null } : {}),
+        ...(input.address !== undefined ? { address: input.address.trim().slice(0, 250) || null } : {}),
+        ...(input.tagline !== undefined ? { tagline: input.tagline.trim().slice(0, 100) || null } : {}),
+        ...(input.primaryColor !== undefined ? { primaryColor: input.primaryColor.trim() || null } : {}),
+        ...(input.secondaryColor !== undefined ? { secondaryColor: input.secondaryColor.trim() || null } : {}),
         ...(input.invoiceTerms !== undefined ? { invoiceTerms: input.invoiceTerms.trim().slice(0, 2000) || null } : {}),
       },
     })

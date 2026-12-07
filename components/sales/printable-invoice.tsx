@@ -9,7 +9,7 @@ import { formatLKR } from "@/lib/currency"
 import { extendedWarrantyPrice, saleWarrantyOptions } from "@/lib/validations/new-sale"
 import { downloadDocumentPdf } from "@/lib/download-document-pdf"
 import { DEFAULT_INVOICE_TERMS, type InvoiceOrganization } from "@/lib/invoice-branding"
-import { brandVars, InvoiceHero, InvoiceStyles } from "@/components/sales/invoice-styles"
+import { brandVars, InvoiceStyles, LetterheadBottom, LetterheadFrame, LetterheadTop, letterheadColors } from "@/components/sales/invoice-styles"
 import { toast } from "sonner"
 import type { PartInvoiceLine } from "@/lib/parts-sale"
 
@@ -204,6 +204,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
   const doNumber = sale.deliveryOrder?.doNumber
 
   const hasDeductions = discount > 0 || advanceDeduction > 0 || isFinance
+  const phones = [org.phone || phone, org.phone2].filter((p, i, arr): p is string => Boolean(p) && arr.indexOf(p) === i)
   const handlePrint = () => window.print()
 
   const handleDownloadPdf = async () => {
@@ -233,7 +234,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
 
   return (
     <main className="invoice-page iv-page">
-      <InvoiceStyles />
+      <InvoiceStyles primary={letterheadColors(org).primary} />
       <nav
         className="invoice-toolbar iv-toolbar"
         aria-label="Invoice actions"
@@ -269,9 +270,9 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
       <article
         ref={documentRef}
         data-pdf-document="invoice-modern"
-        className="iv-sheet"
+        className="iv-sheet iv-a4"
         aria-label={`Invoice ${invoiceNumber}`}
-        style={brandVars(org.brandColor)}
+        style={brandVars(org)}
       >
         {cancelled && (
           <div className="iv-watermark" data-testid="cancelled-watermark" aria-label="Cancelled">
@@ -279,18 +280,32 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
           </div>
         )}
 
-        <InvoiceHero
-          org={org}
-          dealerName={dealerName}
-          addressLine={[sale.branch.name, sale.branch.location].filter(Boolean).join(" · ")}
-          phone={phone}
-          title={title}
-          number={invoiceNumber}
-          status={status}
-          meta={heroMeta}
-        />
-
+        <LetterheadFrame
+          top={
+            <LetterheadTop
+              org={org}
+              dealerName={dealerName}
+              title={title}
+              number={invoiceNumber}
+              status={status}
+              addressLine={org.address || [sale.branch.location].filter(Boolean).join(" · ")}
+              phones={phones}
+            />
+          }
+          bottom={<LetterheadBottom org={org} />}
+        >
         <div className="iv-body">
+          <div className="iv-meta">
+            {heroMeta
+              .filter(([, value]) => Boolean(value))
+              .map(([label, value]) => (
+                <div key={label}>
+                  {label}
+                  <b>{value}</b>
+                </div>
+              ))}
+          </div>
+
           {/* Bill to / delivery & registration */}
           <section className="iv-cards" aria-label="Invoice parties">
             <div className="iv-card">
@@ -325,7 +340,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                 )}
               </dl>
             </div>
-            <div className="iv-card">
+            <div className="iv-card gold">
               <p className="iv-label">Delivery &amp; registration</p>
               <h3>
                 {first ? `${first.vehicleModel.brand} ${first.vehicleModel.modelName}${first.color ? ` · ${first.color}` : ""}` : "Vehicle"}
@@ -389,22 +404,19 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
               ]
               return (
                 <div key={item.id} className="iv-vehicle" style={{ marginBottom: sale.items.length > 1 ? "8px" : 0 }}>
-                  <div className="iv-vbar" />
-                  <div className="iv-vmain">
-                    <div className="iv-vtitle">
-                      <h2>
-                        {v.vehicleModel.brand} {v.vehicleModel.modelName}
-                      </h2>
-                      <div className="price iv-money">{formatLKR(item.price)}</div>
-                    </div>
-                    <div className="iv-specs">
-                      {specs.map(([k, val, isMono]) => (
-                        <div key={k} className="iv-spec">
-                          <span>{k}</span>
-                          <b className={isMono ? "iv-mono" : undefined}>{val}</b>
-                        </div>
-                      ))}
-                    </div>
+                  <div className="iv-v-top">
+                    <h2>
+                      {v.vehicleModel.brand} {v.vehicleModel.modelName}
+                    </h2>
+                    <div className="price iv-money">{formatLKR(item.price)}</div>
+                  </div>
+                  <div className="iv-specs">
+                    {specs.map(([k, val, isMono]) => (
+                      <div key={k} className="iv-spec">
+                        <span>{k}</span>
+                        <b className={isMono ? "iv-mono" : undefined}>{val}</b>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )
@@ -565,14 +577,12 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
             </section>
 
             <p className="iv-terms">{terms}</p>
-            <div className="iv-foot">
-              <span className="iv-thanks">Thank you for choosing {org.businessName}! ⚡</span>
-              <span>
-                {invoiceNumber} · Powered by Code GN
-              </span>
-            </div>
+            <p className="iv-thanks">
+              Thank you for choosing {org.businessName}! <span>⚡</span>
+            </p>
           </div>
         </div>
+        </LetterheadFrame>
       </article>
     </main>
   )

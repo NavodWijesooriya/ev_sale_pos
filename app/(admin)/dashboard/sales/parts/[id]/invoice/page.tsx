@@ -4,7 +4,7 @@ import { PartsSaleInvoice } from "@/components/sales/parts-sale-invoice"
 import { getAuthSession } from "@/lib/auth"
 import { branchFilter, hasPermission } from "@/lib/permissions"
 import { prisma } from "@/lib/prisma"
-import { resolveInvoiceWebsite, safeBrandColor } from "@/lib/invoice-branding"
+import { FALLBACK_SECONDARY_COLOR, resolveInvoiceWebsite, safeBrandColor } from "@/lib/invoice-branding"
 
 export const instant = false
 
@@ -35,7 +35,11 @@ export default async function PartsSaleInvoicePage({ params }: { params: Promise
           invoiceTerms: true,
           customDomain: true,
           subdomain: true,
-          storefrontSettings: { select: { accentColor: true } },
+          address: true,
+          phone2: true,
+          tagline: true,
+          primaryColor: true,
+          secondaryColor: true,
         },
       },
       branch: { select: { name: true, location: true, contactNumber: true } },
@@ -75,7 +79,11 @@ export default async function PartsSaleInvoicePage({ params }: { params: Promise
             platformRootDomain: process.env.PLATFORM_ROOT_DOMAIN,
           }),
           invoiceTerms: sale.organization.invoiceTerms,
-          brandColor: safeBrandColor(sale.organization.storefrontSettings?.accentColor),
+          address: sale.organization.address,
+          phone2: sale.organization.phone2,
+          tagline: sale.organization.tagline,
+          primaryColor: safeBrandColor(sale.organization.primaryColor),
+          secondaryColor: safeBrandColor(sale.organization.secondaryColor, FALLBACK_SECONDARY_COLOR),
         },
         branch: sale.branch,
         lines: sale.lines.map((l) => ({

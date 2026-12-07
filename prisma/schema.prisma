@@ -51,6 +51,11 @@ model Organization {
   vatNumber             String? // VAT registration number: with it the sale document is titled "TAX INVOICE"
   email                 String?
   website               String? // shown on invoices; falls back to the custom domain
+  phone2                String? // second contact number on the invoice letterhead
+  address               String? // dealership address on the invoice letterhead
+  tagline               String? // e.g. "Authorized EV Dealership"
+  primaryColor          String? // letterhead primary colour (#rrggbb), default #123a7a
+  secondaryColor        String? // letterhead secondary (gold) colour (#rrggbb), default #d4a72c
   invoiceTerms          String? @db.Text // terms & conditions printed on invoices (default text when empty)
   subscriptionPlan      SubscriptionPlan   @default(Free)
   subscriptionStatus    SubscriptionStatus @default(Active)

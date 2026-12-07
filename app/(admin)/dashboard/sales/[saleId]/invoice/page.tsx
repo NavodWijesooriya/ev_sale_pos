@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation"
 import { getAuthSession } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { PrintableInvoice } from "@/components/sales/printable-invoice"
-import { resolveInvoiceWebsite, safeBrandColor } from "@/lib/invoice-branding"
+import { FALLBACK_SECONDARY_COLOR, resolveInvoiceWebsite, safeBrandColor } from "@/lib/invoice-branding"
 
 export const instant = false
 
@@ -53,7 +53,11 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
           email: true,
           website: true,
           invoiceTerms: true,
-          storefrontSettings: { select: { accentColor: true } },
+          address: true,
+          phone2: true,
+          tagline: true,
+          primaryColor: true,
+          secondaryColor: true,
         },
       },
       deliveryOrder: { select: { doNumber: true } },
@@ -148,7 +152,11 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
             platformRootDomain: process.env.PLATFORM_ROOT_DOMAIN,
           }),
           invoiceTerms: organization.invoiceTerms,
-          brandColor: safeBrandColor(organization.storefrontSettings?.accentColor),
+          address: organization.address,
+          phone2: organization.phone2,
+          tagline: organization.tagline,
+          primaryColor: safeBrandColor(organization.primaryColor),
+          secondaryColor: safeBrandColor(organization.secondaryColor, FALLBACK_SECONDARY_COLOR),
         },
         payments,
         partLines: partLines.map((l) => ({

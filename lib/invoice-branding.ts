@@ -1,18 +1,19 @@
 /** Branding and legal details printed on invoices. Pure: shared by the server page and the print components. */
 
-export const FALLBACK_BRAND_COLOR = "#0f766e"
+export const FALLBACK_BRAND_COLOR = "#123a7a"
+export const FALLBACK_SECONDARY_COLOR = "#d4a72c"
 
 export const DEFAULT_INVOICE_TERMS =
   "Goods once sold are not returnable or refundable. Warranty applies to manufacturing defects only, as stated on the warranty card, and is void for misuse, accidents or unauthorised repairs. Please check the vehicle and accessories before taking delivery."
 
 /** A #rrggbb colour, or the fallback. */
-export function safeBrandColor(value: string | null | undefined): string {
-  return value && /^#[0-9a-fA-F]{6}$/.test(value.trim()) ? value.trim() : FALLBACK_BRAND_COLOR
+export function safeBrandColor(value: string | null | undefined, fallback: string = FALLBACK_BRAND_COLOR): string {
+  return value && /^#[0-9a-fA-F]{6}$/.test(value.trim()) ? value.trim() : fallback
 }
 
 /** rgba() string of a #rrggbb colour (a soft tint for fills). */
 export function brandTint(hex: string, alpha: number): string {
-  const color = safeBrandColor(hex)
+  const color = safeBrandColor(hex, hex)
   const r = parseInt(color.slice(1, 3), 16)
   const g = parseInt(color.slice(3, 5), 16)
   const b = parseInt(color.slice(5, 7), 16)
@@ -21,7 +22,7 @@ export function brandTint(hex: string, alpha: number): string {
 
 /** Mix a #rrggbb colour with white (t > 0) or black (t < 0): t in [-1, 1]. */
 export function shadeHex(hex: string, t: number): string {
-  const color = safeBrandColor(hex)
+  const color = safeBrandColor(hex, hex)
   const target = t >= 0 ? 255 : 0
   const k = Math.abs(t)
   const ch = (i: number) => {
@@ -71,5 +72,10 @@ export interface InvoiceOrganization {
   /** Resolved on the server with resolveInvoiceWebsite. */
   websiteDisplay?: string | null
   invoiceTerms?: string | null
-  brandColor?: string | null
+  address?: string | null
+  phone2?: string | null
+  tagline?: string | null
+  /** Letterhead colours (#rrggbb); the defaults are used when empty or invalid. */
+  primaryColor?: string | null
+  secondaryColor?: string | null
 }

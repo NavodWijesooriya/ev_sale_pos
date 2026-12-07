@@ -36,6 +36,11 @@ export default async function AppearancePage() {
       email: true,
       website: true,
       invoiceTerms: true,
+      phone2: true,
+      address: true,
+      tagline: true,
+      primaryColor: true,
+      secondaryColor: true,
     },
   })
 

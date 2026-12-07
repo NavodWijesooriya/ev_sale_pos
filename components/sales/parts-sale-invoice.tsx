@@ -5,7 +5,7 @@ import Link from "next/link"
 import { ArrowLeft, Download, Printer } from "lucide-react"
 import { toast } from "sonner"
 import { CancelPartsSaleButton } from "@/components/sales/cancel-parts-sale-button"
-import { brandVars, InvoiceHero, InvoiceStyles } from "@/components/sales/invoice-styles"
+import { brandVars, InvoiceStyles, LetterheadBottom, LetterheadFrame, LetterheadTop, letterheadColors } from "@/components/sales/invoice-styles"
 import { Button } from "@/components/ui/button"
 import { formatLKR } from "@/lib/currency"
 import { downloadDocumentPdf } from "@/lib/download-document-pdf"
@@ -74,7 +74,7 @@ export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceDa
 
   return (
     <main className="invoice-page iv-page">
-      <InvoiceStyles />
+      <InvoiceStyles primary={letterheadColors(org).primary} />
       <nav className="invoice-toolbar iv-toolbar" aria-label="Receipt actions" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px", width: "100%", maxWidth: "210mm", margin: "0 auto 20px" }}>
         <Link href="/dashboard/sales/parts">
           <Button variant="ghost" size="sm" className="gap-2" style={{ backgroundColor: "transparent", color: "#334155" }}>
@@ -108,9 +108,9 @@ export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceDa
       <article
         ref={documentRef}
         data-pdf-document="parts-receipt"
-        className={`iv-sheet${layout === "RECEIPT" ? " iv-receipt" : ""}`}
+        className={`iv-sheet${layout === "RECEIPT" ? " iv-receipt" : " iv-a4"}`}
         aria-label={`Receipt ${sale.invoiceNumber}`}
-        style={brandVars(org.brandColor)}
+        style={brandVars(org)}
       >
         {cancelled && (
           <div className="iv-watermark" data-testid="cancelled-watermark" aria-label="Cancelled">
@@ -121,7 +121,12 @@ export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceDa
         {layout === "RECEIPT" ? (
           <>
             <header className="iv-r-head">
-              <div className="iv-name">{dealerName}</div>
+              {org.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className="iv-r-logo" src={org.logoUrl} alt={dealerName} />
+              ) : (
+                <div className="iv-r-name">{dealerName}</div>
+              )}
               <div className="sm">
                 {sale.branch.name}
                 {sale.branch.location ? `, ${sale.branch.location}` : ""}
@@ -182,28 +187,40 @@ export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceDa
               {sale.note && <p className="iv-muted" style={{ margin: "6px 0 0" }}>Note: {sale.note}</p>}
               {cancelled && sale.cancelReason && <p style={{ color: "#b91c1c", margin: "4px 0 0" }}>Cancelled: {sale.cancelReason}</p>}
               <div className="rule" />
-              <p className="center" style={{ fontWeight: 700, color: "var(--iv-accent-dark)" }}>Thank you for your business! ⚡</p>
+              <p className="center" style={{ fontWeight: 700, color: "var(--iv-primary)" }}>Thank you for your business! ⚡</p>
               <p className="center" style={{ fontSize: "9px", color: "#94a3b8", marginTop: "4px" }}>Powered by Code GN</p>
             </div>
           </>
         ) : (
           <>
-            <InvoiceHero
-              org={org}
-              dealerName={dealerName}
-              addressLine={[sale.branch.name, sale.branch.location].filter(Boolean).join(" · ")}
-              phone={sale.branch.contactNumber || org.phone}
-              title={org.vatNumber?.trim() ? "TAX INVOICE" : "INVOICE"}
-              number={sale.invoiceNumber}
-              status={cancelled ? "Cancelled" : "Paid"}
-              meta={[
-                ["Issue date", date],
-                ["Payment", sale.paymentMethod],
-                ["Served by", sale.soldByName],
-                ["Branch", sale.branch.name],
-              ]}
-            />
+            <LetterheadFrame
+              top={
+                <LetterheadTop
+                  org={org}
+                  dealerName={dealerName}
+                  title={org.vatNumber?.trim() ? "TAX INVOICE" : "INVOICE"}
+                  number={sale.invoiceNumber}
+                  status={cancelled ? "Cancelled" : "Paid"}
+                  addressLine={org.address || [sale.branch.location].filter(Boolean).join(" · ")}
+                  phones={[org.phone || sale.branch.contactNumber, org.phone2].filter((p, i, arr): p is string => Boolean(p) && arr.indexOf(p) === i)}
+                />
+              }
+              bottom={<LetterheadBottom org={org} />}
+            >
             <div className="iv-body">
+              <div className="iv-meta">
+                {[
+                  ["Issue date", date],
+                  ["Payment", sale.paymentMethod],
+                  ["Served by", sale.soldByName],
+                  ["Branch", sale.branch.name],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    {label}
+                    <b>{value}</b>
+                  </div>
+                ))}
+              </div>
               <section className="iv-cards">
                 <div className="iv-card">
                   <p className="iv-label">Bill to</p>
@@ -217,7 +234,7 @@ export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceDa
                     )}
                   </dl>
                 </div>
-                <div className="iv-card">
+                <div className="iv-card gold">
                   <p className="iv-label">Sale details</p>
                   <h3>{sale.branch.name}</h3>
                   <dl className="iv-kv">
@@ -305,14 +322,12 @@ export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceDa
                   </div>
                 </section>
                 <p className="iv-terms">{org.invoiceTerms?.trim() || DEFAULT_INVOICE_TERMS}</p>
-                <div className="iv-foot">
-                  <span className="iv-thanks">Thank you for your business! ⚡</span>
-                  <span>
-                    {sale.invoiceNumber} · Powered by Code GN
-                  </span>
-                </div>
+                <p className="iv-thanks">
+                  Thank you for your business! <span>⚡</span>
+                </p>
               </div>
             </div>
+            </LetterheadFrame>
           </>
         )}
       </article>
