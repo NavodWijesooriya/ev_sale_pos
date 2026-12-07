@@ -39,7 +39,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { Input } from "@/components/ui/input"
 import { formatLKR } from "@/lib/currency"
+import { nicEquals } from "@/lib/nic"
 import {
   transferAdvancePaymentSchema,
   type TransferAdvancePaymentInput,
@@ -68,21 +70,34 @@ function TransferAdvanceDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const router = useRouter()
+  const [serverError, setServerError] = React.useState<string | null>(null)
   const form = useForm<TransferAdvancePaymentInput>({
     resolver: zodResolver(transferAdvancePaymentSchema),
     defaultValues: {
       targetCustomerId: "",
       // Empty keeps the advance's current bike.
       targetVehicleId: "",
+      sourceNic: "",
+      targetNic: "",
     },
   })
+  // The money only moves when the full NIC of both people is typed (not prefilled: it is the verification).
+  const targetCustomer = customers.find((c) => c.id === form.watch("targetCustomerId"))
+  const sourceVerified = nicEquals(advance?.nicNumber, form.watch("sourceNic"))
+  const targetVerified = nicEquals(targetCustomer?.nic, form.watch("targetNic"))
 
   async function onSubmit(values: TransferAdvancePaymentInput) {
     if (!advance) return
+    setServerError(null)
 
     try {
-      const result = await transferAdvancePayment(advance.id, values)
+      const result = await transferAdvancePayment(advance.id, {
+        ...values,
+        sourceNic: values.sourceNic ?? "",
+        targetNic: values.targetNic ?? "",
+      })
       if (!result.success) {
+        setServerError(result.error)
         toast.error(result.error)
         return
       }
@@ -92,6 +107,7 @@ function TransferAdvanceDialog({
       router.refresh()
     } catch (error) {
       console.error("Advance transfer failed:", error)
+      setServerError("Unable to transfer this advance. Please try again.")
       toast.error("Unable to transfer this advance. Please try again.")
     }
   }
@@ -152,6 +168,35 @@ function TransferAdvanceDialog({
             />
           </div>
 
+          <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+            <p className="text-xs font-medium">
+              NIC verification: type the full NIC of each customer to confirm who the money moves between.
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="advance-transfer-source-nic">
+                Advance holder&apos;s NIC (full) to confirm — {advance?.customerName}
+              </Label>
+              <Input
+                id="advance-transfer-source-nic"
+                autoComplete="off"
+                aria-invalid={Boolean(form.watch("sourceNic")) && !sourceVerified}
+                {...form.register("sourceNic")}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="advance-transfer-target-nic">
+                Receiving customer&apos;s NIC (full) to confirm{targetCustomer ? ` — ${targetCustomer.name}` : ""}
+              </Label>
+              <Input
+                id="advance-transfer-target-nic"
+                autoComplete="off"
+                disabled={!targetCustomer}
+                aria-invalid={Boolean(form.watch("targetNic")) && !targetVerified}
+                {...form.register("targetNic")}
+              />
+            </div>
+          </div>
+
           <div className="space-y-1.5">
             <Label htmlFor="advance-transfer-vehicle">Also change bike (optional)</Label>
             <Controller
@@ -191,6 +236,11 @@ function TransferAdvanceDialog({
             />
           </div>
 
+          {serverError && (
+            <p role="alert" data-testid="transfer-error" className="text-sm font-medium text-destructive">
+              {serverError}
+            </p>
+          )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button
               type="button"
@@ -205,6 +255,8 @@ function TransferAdvanceDialog({
               disabled={
                 form.formState.isSubmitting ||
                 !advance ||
+                !sourceVerified ||
+                !targetVerified ||
                 customers.length === 0
               }
             >

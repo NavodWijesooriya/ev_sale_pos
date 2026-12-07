@@ -48,12 +48,14 @@ export function ChangeVehicleDialog({
   const [choice, setChoice] = React.useState<BikeChoice>(emptyBikeChoice)
   const [reason, setReason] = React.useState("")
   const [saving, setSaving] = React.useState(false)
+  const [serverError, setServerError] = React.useState<string | null>(null)
 
   /** Closing (or finishing) clears the form, so the next advance opens empty. */
   function setOpen(next: boolean) {
     if (!next) {
       setChoice(emptyBikeChoice)
       setReason("")
+      setServerError(null)
     }
     onOpenChange(next)
   }
@@ -65,6 +67,7 @@ export function ChangeVehicleDialog({
   async function save() {
     if (!advance) return
     setSaving(true)
+    setServerError(null)
     try {
       const result = await changeAdvanceVehicle(advance.id, {
         newVehicleId: choice.vehicleId,
@@ -72,6 +75,7 @@ export function ChangeVehicleDialog({
         reason,
       })
       if (!result.success) {
+        setServerError(result.error)
         toast.error(result.error)
         return
       }
@@ -79,7 +83,9 @@ export function ChangeVehicleDialog({
       setOpen(false)
       router.refresh()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to change the bike.")
+      const message = error instanceof Error ? error.message : "Unable to change the bike."
+      setServerError(message)
+      toast.error(message)
     } finally {
       setSaving(false)
     }
@@ -130,6 +136,12 @@ export function ChangeVehicleDialog({
         {newLabel && (
           <p className="text-xs">
             <span className="text-muted-foreground">{advance.bikeModel}</span> → <span className="font-semibold">{newLabel}</span>
+          </p>
+        )}
+
+        {serverError && (
+          <p role="alert" data-testid="change-bike-error" className="text-sm font-medium text-destructive">
+            {serverError}
           </p>
         )}
 

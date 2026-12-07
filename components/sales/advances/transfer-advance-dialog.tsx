@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { formatLKR } from "@/lib/currency"
+import { nicEquals } from "@/lib/nic"
 import { Badge } from "@/components/ui/badge"
 import {
   transferAdvancePaymentSchema,
@@ -70,6 +71,7 @@ export function TransferAdvanceDialog({
 }: TransferAdvanceDialogProps) {
   const router = useRouter()
   const [isSubmitting, setIsSubmitting] = React.useState(false)
+  const [serverError, setServerError] = React.useState<string | null>(null)
 
   const form = useForm<TransferAdvancePaymentInput>({
     resolver: zodResolver(transferAdvancePaymentSchema),
@@ -82,10 +84,15 @@ export function TransferAdvanceDialog({
     },
   })
   // Moving the advance to a different customer needs the NIC of both people.
-  const movesToAnotherCustomer = Boolean(form.watch("targetCustomerId"))
+  const targetCustomer = customers.find((c) => c.id === form.watch("targetCustomerId"))
+  const movesToAnotherCustomer = Boolean(targetCustomer)
+  // Not prefilled: typing the full NIC is the verification. Submit stays off until both match.
+  const sourceVerified = nicEquals(advance?.nicNumber, form.watch("sourceNic"))
+  const targetVerified = nicEquals(targetCustomer?.nic, form.watch("targetNic"))
 
   React.useEffect(() => {
     if (advance && open) {
+      setServerError(null)
       form.reset({
         targetCustomerId: "",
         targetVehicleId: "",
@@ -100,9 +107,11 @@ export function TransferAdvanceDialog({
     if (!advance) return
 
     setIsSubmitting(true)
+    setServerError(null)
     try {
       const result = await transferAdvancePayment(advance.id, values)
       if (!result.success) {
+        setServerError(result.error)
         toast.error(result.error)
         return
       }
@@ -114,6 +123,7 @@ export function TransferAdvanceDialog({
       router.refresh()
     } catch (error) {
       console.error("Advance transfer failed:", error)
+      setServerError("Unable to transfer this advance. Please try again.")
       toast.error("Unable to transfer this advance. Please try again.")
     } finally {
       setIsSubmitting(false)
@@ -198,13 +208,13 @@ export function TransferAdvanceDialog({
               </p>
               <div className="space-y-1.5">
                 <Label htmlFor="sourceNic" className="text-xs font-semibold">
-                  Advance holder NIC ({advance.customerName})
+                  Advance holder&apos;s NIC (full) to confirm ({advance.customerName})
                 </Label>
                 <Input id="sourceNic" autoComplete="off" className="h-9 text-xs" {...form.register("sourceNic")} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="targetNic" className="text-xs font-semibold">
-                  Receiving customer NIC
+                  Receiving customer&apos;s NIC (full) to confirm{targetCustomer ? ` (${targetCustomer.name})` : ""}
                 </Label>
                 <Input id="targetNic" autoComplete="off" className="h-9 text-xs" {...form.register("targetNic")} />
               </div>
@@ -257,6 +267,11 @@ export function TransferAdvanceDialog({
             />
           </div>
 
+          {serverError && (
+            <p role="alert" data-testid="transfer-error" className="text-xs font-medium text-destructive">
+              {serverError}
+            </p>
+          )}
           <div className="flex justify-end gap-2 pt-2 border-t">
             <Button
               type="button"
@@ -271,7 +286,7 @@ export function TransferAdvanceDialog({
             <Button
               type="submit"
               size="sm"
-              disabled={isSubmitting}
+              disabled={isSubmitting || !sourceVerified || !targetVerified}
               className="text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-xs hover:bg-primary/90"
             >
               <ArrowRightLeft className="size-3.5" />

@@ -27,7 +27,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { colomboDateKey } from "@/lib/dates"
-import { nicEquals } from "@/lib/nic"
+import { nicEquals, normalizeNic } from "@/lib/nic"
 import { cn } from "@/lib/utils"
 
 const money = (n: number) =>
@@ -97,6 +97,7 @@ export function AdvanceTransferByNic({
   const [amount, setAmount] = React.useState("")
   const [note, setNote] = React.useState("")
   const [saving, setSaving] = React.useState(false)
+  const [serverError, setServerError] = React.useState<string | null>(null)
   // Optional: move the advance to another bike at the same time (default: keep the same bike).
   const [changeBike, setChangeBike] = React.useState(false)
   const [bikeChoice, setBikeChoice] = React.useState<BikeChoice>(emptyBikeChoice)
@@ -179,6 +180,7 @@ export function AdvanceTransferByNic({
   async function transfer() {
     if (!selectedAdvance || !targetCustomer) return
     setSaving(true)
+    setServerError(null)
     try {
       const result = await transferAdvancePayment(selectedAdvance.id, {
         targetCustomerId: targetCustomer.id,
@@ -187,10 +189,11 @@ export function AdvanceTransferByNic({
         transferNote: note,
         transferAmount: amountNumber,
         // What was typed in the two NIC searches: the server checks each against the customer found.
-        sourceNic: source.term,
-        targetNic: target.term,
+        sourceNic: normalizeNic(source.term) ?? "",
+        targetNic: normalizeNic(target.term) ?? "",
       })
       if (!result.success) {
+        setServerError(result.error)
         toast.error(result.error)
         return
       }
@@ -208,7 +211,9 @@ export function AdvanceTransferByNic({
       target.reset()
       router.refresh()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Transfer failed.")
+      const message = error instanceof Error ? error.message : "Transfer failed."
+      setServerError(message)
+      toast.error(message)
     } finally {
       setSaving(false)
     }
@@ -405,6 +410,11 @@ export function AdvanceTransferByNic({
                   ) : (
                     <>same bike ({fromBike})</>
                   )}
+                </p>
+              )}
+              {serverError && (
+                <p role="alert" data-testid="transfer-error" className="text-xs font-medium text-destructive">
+                  {serverError}
                 </p>
               )}
               <Button type="button" onClick={transfer} disabled={!canTransfer || saving}>
