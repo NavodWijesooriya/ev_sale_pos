@@ -57,7 +57,7 @@ export interface StockTransferRow {
   cancelledByName: string | null
   cancelledAt: string | null
   cancelReason: string | null
-  bikes: Array<{ id: string; chassisNumber: string; model: string; unitGrnNumber: string | null }>
+  bikes: Array<{ id: string; chassisNumber: string; batterySerialNumber: string | null; model: string; unitGrnNumber: string | null }>
   canReceive: boolean
   canCancel: boolean
 }
@@ -66,7 +66,7 @@ export interface TransferOptions {
   branches: Array<{ id: string; name: string }>
   /** Branches the user may dispatch from (their own, or all for owners). */
   fromBranchIds: string[]
-  bikes: Array<{ id: string; branchId: string; chassisNumber: string; model: string; unitGrnNumber: string | null }>
+  bikes: Array<{ id: string; branchId: string; chassisNumber: string; batterySerialNumber: string | null; model: string; unitGrnNumber: string | null }>
 }
 
 /** Branches and the bikes that can be dispatched right now (in stock). */
@@ -80,6 +80,7 @@ export async function getTransferOptions(): Promise<TransferOptions> {
         id: true,
         branchId: true,
         chassisNumber: true,
+        batterySerialNumber: true,
         unitGrnNumber: true,
         vehicleModel: { select: { brand: true, modelName: true } },
       },
@@ -93,6 +94,7 @@ export async function getTransferOptions(): Promise<TransferOptions> {
       id: v.id,
       branchId: v.branchId,
       chassisNumber: v.chassisNumber,
+      batterySerialNumber: v.batterySerialNumber,
       unitGrnNumber: v.unitGrnNumber,
       model: `${v.vehicleModel.brand} ${v.vehicleModel.modelName}`,
     })),
@@ -116,6 +118,7 @@ export async function getStockTransfers(): Promise<StockTransferRow[]> {
             select: {
               id: true,
               chassisNumber: true,
+              batterySerialNumber: true,
               unitGrnNumber: true,
               vehicleModel: { select: { brand: true, modelName: true } },
             },
@@ -145,6 +148,7 @@ export async function getStockTransfers(): Promise<StockTransferRow[]> {
       bikes: t.items.map((i) => ({
         id: i.vehicle.id,
         chassisNumber: i.vehicle.chassisNumber,
+        batterySerialNumber: i.vehicle.batterySerialNumber,
         unitGrnNumber: i.vehicle.unitGrnNumber,
         model: `${i.vehicle.vehicleModel.brand} ${i.vehicle.vehicleModel.modelName}`,
       })),

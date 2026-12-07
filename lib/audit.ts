@@ -57,6 +57,10 @@ export type AuditAction =
   | "STAFF_CREATED"
   | "STAFF_UPDATED"
   | "STAFF_STATUS_CHANGED"
+  | "STAFF_DELETED"
+  | "STAFF_REMOVED"
+  | "STAFF_REACTIVATED"
+  | "STAFF_PASSWORD_RESET"
   | "COMMISSION_SETTINGS_CHANGED"
   | "ADVANCE_RECORDED"
   | "ADVANCE_REFUNDED"
@@ -144,6 +148,10 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   STAFF_CREATED: "Staff account created",
   STAFF_UPDATED: "Staff account updated",
   STAFF_STATUS_CHANGED: "Staff access changed",
+  STAFF_DELETED: "Staff deleted",
+  STAFF_REMOVED: "Staff removed (kept in history)",
+  STAFF_REACTIVATED: "Staff reactivated",
+  STAFF_PASSWORD_RESET: "Staff password reset",
   COMMISSION_SETTINGS_CHANGED: "Commission settings changed",
   SALE_CHARGE_SETTINGS_CHANGED: "Sale charge settings changed",
   VEHICLE_OWNERSHIP_TRANSFERRED: "Bike ownership transferred",

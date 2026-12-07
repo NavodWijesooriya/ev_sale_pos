@@ -1091,7 +1091,7 @@ export interface HandoverSlipData {
   organization: { businessName: string; phone: string | null }
   invoiceNumber: string
   slipDate: string
-  vehicle: { model: string; chassisNumber: string; motorNumber: string | null; registrationNumber: string | null }
+  vehicle: { model: string; chassisNumber: string; motorNumber: string | null; batterySerialNumber: string | null; registrationNumber: string | null }
   owner: { name: string; nic: string | null; phone: string }
   cr: { handedOverAt: string; target: HandoverTarget | null; toName: string | null; toNic: string | null; reference: string | null; notes: string | null } | null
   plate: { handedOverAt: string; toName: string | null; notes: string | null } | null
@@ -1123,6 +1123,7 @@ export async function getHandoverSlip(saleId: string): Promise<Result<{ data: Ha
           model: vehicle ? `${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName}` : "-",
           chassisNumber: vehicle?.chassisNumber ?? "-",
           motorNumber: vehicle?.motorNumber ?? null,
+          batterySerialNumber: vehicle?.batterySerialNumber ?? null,
           registrationNumber: rmv.registrationNumber,
         },
         owner: rmv.currentOwner,

@@ -157,6 +157,7 @@ export function StockTransfersView({ transfers, options }: { transfers: StockTra
                     {t.bikes.map((b) => (
                       <div key={b.id} className="font-mono">
                         {b.chassisNumber}
+                        {b.batterySerialNumber ? <span className="text-muted-foreground"> · Battery {b.batterySerialNumber}</span> : null}
                       </div>
                     ))}
                   </TableCell>
@@ -259,6 +260,7 @@ export function StockTransfersView({ transfers, options }: { transfers: StockTra
                       aria-label={bike.chassisNumber}
                     />
                     <span className="font-mono">{bike.chassisNumber}</span>
+                    {bike.batterySerialNumber ? <span className="font-mono text-xs text-muted-foreground">Battery {bike.batterySerialNumber}</span> : null}
                     <span className="text-muted-foreground">{bike.model}</span>
                   </label>
                 ))}

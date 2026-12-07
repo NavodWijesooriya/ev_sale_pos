@@ -184,6 +184,8 @@ model User {
   passwordHash   String
   role           UserRole
   isActive       Boolean      @default(true)
+  // Set when a staff member with history was removed: login blocked, record kept. Cleared on reactivation.
+  removedAt      DateTime?
   createdAt      DateTime     @default(now())
   // Fine-grained permission keys (see lib/permissions.ts). OrgAdmin/SuperAdmin ignore this and have all.
   permissions    String[]     @default([])

@@ -52,6 +52,7 @@ export default async function NewSalePage() {
     chassisNumber: vehicle.chassisNumber,
     unitGrnNumber: (vehicle as any).unitGrnNumber ?? null,
     motorNumber: vehicle.motorNumber,
+    batterySerialNumber: vehicle.batterySerialNumber,
     color: vehicle.color,
     purchasePrice: vehicle.purchasePrice,
     salePrice: vehicle.salePrice,

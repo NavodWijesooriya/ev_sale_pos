@@ -91,6 +91,7 @@ export interface InStockVehicle {
   chassisNumber: string
   unitGrnNumber?: string | null
   motorNumber?: string | null
+  batterySerialNumber?: string | null
   color?: string | null
   purchasePrice: number
   /** What POS charges for this bike: its own GRN unit cost, or the model price for old stock without one. */
@@ -382,6 +383,8 @@ export function NewSaleForm({
     return (
       !query ||
       vehicle.chassisNumber.toLocaleLowerCase().includes(query) ||
+      vehicle.batterySerialNumber?.toLocaleLowerCase().includes(query) ||
+      vehicle.motorNumber?.toLocaleLowerCase().includes(query) ||
       vehicle.vehicleModel.brand.toLocaleLowerCase().includes(query) ||
       vehicle.vehicleModel.modelName.toLocaleLowerCase().includes(query) ||
       vehicle.color?.toLocaleLowerCase().includes(query) ||
@@ -661,6 +664,7 @@ export function NewSaleForm({
                                   <span className="font-semibold text-primary">{vehicle.unitGrnNumber} · </span>
                                 )}
                                 {vehicle.chassisNumber}
+                                {vehicle.batterySerialNumber ? ` · Battery ${vehicle.batterySerialNumber}` : ""}
                                 {vehicle.grnNumber ? ` · Batch: ${vehicle.grnNumber}` : ""}
                                 {` · ${vehicle.branch.name}`}
                               </span>
@@ -716,6 +720,7 @@ export function NewSaleForm({
                       <p className="text-xs text-muted-foreground">
                         Chassis: {selectedVehicle.chassisNumber}
                         {selectedVehicle.motorNumber ? ` · Motor: ${selectedVehicle.motorNumber}` : ""}
+                        {selectedVehicle.batterySerialNumber ? ` · Battery: ${selectedVehicle.batterySerialNumber}` : ""}
                       </p>
                     )}
                   </div>

@@ -36,6 +36,7 @@ export interface SalesHistoryInvoice {
   items: Array<{
     vehicle: {
       chassisNumber: string
+      batterySerialNumber?: string | null
       unitGrnNumber?: string | null
       vehicleModel: { brand: string; modelName: string }
     }
@@ -50,7 +51,7 @@ interface InvoiceDialogProps {
 
 export function InvoiceDialog({ sale, open, onOpenChange }: InvoiceDialogProps) {
   const vehicles = sale?.items.map(({ vehicle }) =>
-    `${vehicle.unitGrnNumber ? `[${vehicle.unitGrnNumber}] ` : ""}${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName} · ${vehicle.chassisNumber}`,
+    `${vehicle.unitGrnNumber ? `[${vehicle.unitGrnNumber}] ` : ""}${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName} · ${vehicle.chassisNumber}${vehicle.batterySerialNumber ? ` · Battery ${vehicle.batterySerialNumber}` : ""}`,
   ) ?? []
 
   const isFinance =

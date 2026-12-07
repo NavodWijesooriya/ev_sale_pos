@@ -62,7 +62,7 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
   // The export is exactly what the table shows: same search, same dates.
   function exportCsv() {
     const rows = [
-      ["Invoice No", "Status", "Date", "Customer", "Bike Model", "Chassis No", "Total (Rs.)", "Advance Deducted (Rs.)", "Payment Method"],
+      ["Invoice No", "Status", "Date", "Customer", "Bike Model", "Chassis No", "Battery Serial No", "Total (Rs.)", "Advance Deducted (Rs.)", "Payment Method"],
       ...filteredSales.map((sale) => [
         sale.invoiceNumber,
         sale.status === "CANCELLED" ? "CANCELLED" : "Completed",
@@ -70,6 +70,7 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
         sale.customer.name,
         modelOf(sale),
         sale.items.map(({ vehicle }) => vehicle.chassisNumber).join(", "),
+        sale.items.map(({ vehicle }) => vehicle.batterySerialNumber ?? "").join(", "),
         sale.totalAmount,
         sale.advancePayment?.amount ?? 0,
         sale.paymentMethod ?? "",

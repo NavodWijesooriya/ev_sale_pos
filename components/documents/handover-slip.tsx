@@ -46,6 +46,7 @@ export function HandoverSlip({ data }: { data: HandoverSlipData }) {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 16px", marginTop: 4 }}>
             <div>Chassis No: <strong>{data.vehicle.chassisNumber}</strong></div>
             <div>Motor No: <strong>{data.vehicle.motorNumber || "-"}</strong></div>
+            <div>Battery Serial No: <strong>{data.vehicle.batterySerialNumber || "-"}</strong></div>
             <div>Registration No: <strong>{data.vehicle.registrationNumber || "-"}</strong></div>
             <div>Registered owner: <strong>{data.owner.name}</strong></div>
           </div>
