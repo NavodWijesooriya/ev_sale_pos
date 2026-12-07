@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache"
 import { getAuthSession } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { recordAudit } from "@/lib/audit"
-import { nicEquals } from "@/lib/nic"
+import { isSriLankanNic, nicEquals, normalizeNic } from "@/lib/nic"
 import { normalizeTin, optionalTinSchema } from "@/lib/validations/tin"
 import { branchFilter, hasPermission } from "@/lib/permissions"
 import { bikeLabel, claimBikeForAdvance, claimModelForAdvance, releaseBikeFromAdvance } from "@/lib/advance-vehicle-server"
@@ -519,14 +519,17 @@ export interface NicAdvanceMatch {
   }>
 }
 
-/** Finds customers by (part of) their NIC with the unallocated advance balance each one holds. */
+/**
+ * Finds the advance holder by their FULL NIC (spaces and case ignored, no partial matching: this lookup is the
+ * security check of a transfer) with the unallocated advance balance they hold.
+ */
 export async function searchAdvanceBalancesByNic(nic: string): Promise<NicAdvanceMatch[]> {
   const { organizationId, user } = await requireOrganizationUser()
-  const term = typeof nic === "string" ? nic.trim() : ""
-  if (term.length < 4) return []
+  const normalized = normalizeNic(typeof nic === "string" ? nic : "")
+  if (!normalized || !isSriLankanNic(normalized)) return []
 
   const customers = await prisma.customer.findMany({
-    where: { organizationId, nic: { contains: term, mode: "insensitive" } },
+    where: { organizationId, nic: { equals: normalized, mode: "insensitive" } },
     select: {
       id: true,
       name: true,
@@ -539,7 +542,7 @@ export async function searchAdvanceBalancesByNic(nic: string): Promise<NicAdvanc
       },
     },
     orderBy: { name: "asc" },
-    take: 10,
+    take: 5,
   })
 
   return customers.map((customer) => ({
@@ -557,6 +560,34 @@ export async function searchAdvanceBalancesByNic(nic: string): Promise<NicAdvanc
       vehicleModelId: a.vehicleModelId,
     })),
   }))
+}
+
+export interface TransferReceiverOption {
+  id: string
+  name: string
+  nic: string | null
+  phone: string
+}
+
+/** Suggestions for the receiving customer: part of the name, phone or NIC (3+ characters). */
+export async function searchTransferReceivers(term: string): Promise<TransferReceiverOption[]> {
+  const { organizationId } = await requireOrganizationUser()
+  const q = typeof term === "string" ? term.trim() : ""
+  if (q.length < 3) return []
+  const nicPart = normalizeNic(q)
+  return prisma.customer.findMany({
+    where: {
+      organizationId,
+      OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { phone: { contains: q } },
+        ...(nicPart ? [{ nic: { contains: nicPart, mode: "insensitive" as const } }] : []),
+      ],
+    },
+    select: { id: true, name: true, nic: true, phone: true },
+    orderBy: { name: "asc" },
+    take: 8,
+  })
 }
 
 export interface AdvanceTransferHistoryRow {

@@ -2,15 +2,16 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { ArrowRightLeft, LoaderCircle, Search, UserPlus } from "lucide-react"
+import { ArrowRightLeft, LoaderCircle, UserPlus } from "lucide-react"
 import { toast } from "sonner"
 import {
   searchAdvanceBalancesByNic,
+  searchTransferReceivers,
   transferAdvancePayment,
   type AdvanceTransferHistoryRow,
   type AdvanceVehicleModelOption,
   type AvailableVehicleOption,
-  type NicAdvanceMatch,
+  type TransferReceiverOption,
 } from "@/app/actions/advances"
 import { createCustomerOnTheFly } from "@/app/actions/customers"
 import {
@@ -27,56 +28,56 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { colomboDateKey } from "@/lib/dates"
-import { nicEquals, normalizeNic } from "@/lib/nic"
+import { isSriLankanNic, nicEquals, normalizeNic } from "@/lib/nic"
 import { cn } from "@/lib/utils"
 
 const money = (n: number) =>
   `Rs. ${new Intl.NumberFormat("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)}`
 
-function useNicSearch() {
-  const [term, setTerm] = React.useState("")
-  const [results, setResults] = React.useState<NicAdvanceMatch[] | null>(null)
-  const [loading, setLoading] = React.useState(false)
-  // Answers can arrive out of order on a slow connection; only the newest search may update the screen.
-  const latestRequest = React.useRef(0)
+/**
+ * Runs `fetcher` for `key` after a pause in typing (or at once for `immediateKey`). A key that is no longer current
+ * never updates the screen, so a slow answer cannot show beside a newer search. Results are derived from the key, so
+ * nothing needs resetting when the input becomes invalid.
+ */
+function useDebouncedSearch<T>(
+  key: string | null,
+  fetcher: (value: string) => Promise<T>,
+  options: { delay?: number; immediateKey?: string | null; onResult?: (data: T, value: string) => void } = {},
+) {
+  const { delay = 300, immediateKey = null, onResult } = options
+  const [state, setState] = React.useState<{ key: string; data: T | null; error: string | null } | null>(null)
+  const fetcherRef = React.useRef(fetcher)
+  const onResultRef = React.useRef(onResult)
+  React.useEffect(() => {
+    fetcherRef.current = fetcher
+    onResultRef.current = onResult
+  })
 
-  async function run() {
-    if (term.trim().length < 4) {
-      toast.error("Enter at least 4 characters of the NIC.")
-      return
+  React.useEffect(() => {
+    if (!key) return
+    let stale = false
+    const timer = setTimeout(
+      async () => {
+        const value = key.slice(key.indexOf("|") + 1)
+        try {
+          const data = await fetcherRef.current(value)
+          if (stale) return
+          setState({ key, data, error: null })
+          onResultRef.current?.(data, value)
+        } catch (error) {
+          if (!stale) setState({ key, data: null, error: error instanceof Error ? error.message : "Search failed." })
+        }
+      },
+      immediateKey === key ? 0 : delay,
+    )
+    return () => {
+      stale = true
+      clearTimeout(timer)
     }
-    const requestId = ++latestRequest.current
-    setLoading(true)
-    try {
-      const found = await searchAdvanceBalancesByNic(term)
-      if (requestId === latestRequest.current) setResults(found)
-    } catch (error) {
-      if (requestId === latestRequest.current) toast.error(error instanceof Error ? error.message : "Search failed.")
-    } finally {
-      if (requestId === latestRequest.current) setLoading(false)
-    }
-  }
-  function reset() {
-    latestRequest.current++ // forget any search still on its way
-    setTerm("")
-    setResults(null)
-    setLoading(false)
-  }
-  /** Typing a new NIC drops the old answer, so results never sit beside a NIC they were not searched for. */
-  function changeTerm(value: string) {
-    latestRequest.current++
-    setTerm(value)
-    setResults(null)
-    setLoading(false)
-  }
-  /** Shows a customer that was just added, as if the NIC had been searched. */
-  function seed(nextTerm: string, nextResults: NicAdvanceMatch[]) {
-    latestRequest.current++
-    setTerm(nextTerm)
-    setResults(nextResults)
-    setLoading(false)
-  }
-  return { term, setTerm: changeTerm, results, loading, run, reset, seed }
+  }, [key, delay, immediateKey])
+
+  const current = key && state?.key === key ? state : null
+  return { data: current?.data ?? null, error: current?.error ?? null, loading: Boolean(key) && !current }
 }
 
 /** Search a customer by NIC, see their unallocated advance, and move part or all of it to another customer. */
@@ -90,10 +91,13 @@ export function AdvanceTransferByNic({
   models: AdvanceVehicleModelOption[]
 }) {
   const router = useRouter()
-  const source = useNicSearch()
-  const target = useNicSearch()
+  // Bumped after a transfer so a repeated search for the same NIC fetches fresh balances.
+  const [version, setVersion] = React.useState(0)
+  const [sourceTerm, setSourceTerm] = React.useState("")
+  const [sourceEnterKey, setSourceEnterKey] = React.useState<string | null>(null)
+  const [receiverTerm, setReceiverTerm] = React.useState("")
+  const [receiver, setReceiver] = React.useState<TransferReceiverOption | null>(null)
   const [advanceId, setAdvanceId] = React.useState("")
-  const [targetId, setTargetId] = React.useState("")
   const [amount, setAmount] = React.useState("")
   const [note, setNote] = React.useState("")
   const [saving, setSaving] = React.useState(false)
@@ -109,20 +113,42 @@ export function AdvanceTransferByNic({
   const [newPhone, setNewPhone] = React.useState("")
   const [newAddress, setNewAddress] = React.useState("")
 
-  const selectedAdvance = source.results?.flatMap((c) => c.advances).find((a) => a.id === advanceId) ?? null
-  const sourceCustomer = source.results?.find((c) => c.advances.some((a) => a.id === advanceId)) ?? null
-  const targetCustomer = target.results?.find((c) => c.id === targetId) ?? null
+  // Advance holder: searched automatically once a COMPLETE valid NIC is typed (no partial matching).
+  const sourceNic = normalizeNic(sourceTerm)
+  const sourceNicValid = Boolean(sourceNic && isSriLankanNic(sourceNic))
+  const sourceKey = sourceNicValid ? `${version}|${sourceNic}` : null
+  const sourceSearch = useDebouncedSearch(sourceKey, searchAdvanceBalancesByNic, { immediateKey: sourceEnterKey })
+  const sourceResults = sourceSearch.data
+
+  // Receiver: suggestions from 3 characters (name, phone or NIC). A full NIC with an exact match selects that customer.
+  const receiverQuery = receiverTerm.trim()
+  const receiverKey = !receiver && receiverQuery.length >= 3 ? `${version}|${receiverQuery}` : null
+  const receiverSearch = useDebouncedSearch(receiverKey, searchTransferReceivers, {
+    onResult: (found, query) => {
+      const nic = normalizeNic(query)
+      if (!nic || !isSriLankanNic(nic)) return
+      const exact = found.filter((c) => nicEquals(c.nic, nic))
+      if (exact.length === 1) pickReceiver(exact[0])
+    },
+  })
+  const suggestions = receiverSearch.data
+
+  const selectedAdvance = sourceResults?.flatMap((c) => c.advances).find((a) => a.id === advanceId) ?? null
+  const sourceCustomer = sourceResults?.find((c) => c.advances.some((a) => a.id === advanceId)) ?? null
   const amountNumber = Number(amount)
   const amountValid = selectedAdvance !== null && amountNumber > 0 && amountNumber <= selectedAdvance.amount + 0.005
-  // The money only moves when the full NIC of both people was typed (a part of a NIC finds them but does not verify them).
-  const sourceVerified = nicEquals(sourceCustomer?.nic, source.term)
-  const targetVerified = nicEquals(targetCustomer?.nic, target.term)
-  const sameCustomer = Boolean(targetCustomer && sourceCustomer && targetCustomer.id === sourceCustomer.id)
+  // The money only moves for the advance holder whose FULL NIC was typed (checked again on the server).
+  const sourceVerified = nicEquals(sourceCustomer?.nic, sourceTerm)
+  const sameCustomer = Boolean(receiver && sourceCustomer && receiver.id === sourceCustomer.id)
   const bikeReady = !changeBike || isBikeChosen(bikeChoice)
-  const canTransfer =
-    sourceVerified && targetVerified && Boolean(selectedAdvance && targetCustomer && !sameCustomer && amountValid && bikeReady)
+  const canTransfer = sourceVerified && Boolean(selectedAdvance && receiver && !sameCustomer && amountValid && bikeReady)
   const fromBike = selectedAdvance?.bikeModel ?? ""
   const toBike = changeBike ? bikeChoiceLabel(bikeChoice, stock, models) : null
+
+  function pickReceiver(customer: TransferReceiverOption) {
+    setReceiver(customer)
+    setReceiverTerm("")
+  }
 
   function chooseAdvance(id: string, balance: number) {
     setAdvanceId(id)
@@ -132,25 +158,24 @@ export function AdvanceTransferByNic({
   }
 
   function openAddCustomer() {
-    setNewName("")
-    setNewNic(target.term.trim())
-    setNewPhone("")
+    const typed = receiverTerm.trim()
+    const asNic = normalizeNic(typed)
+    const isNic = Boolean(asNic && isSriLankanNic(asNic))
+    setNewNic(isNic ? (asNic as string) : "")
+    setNewPhone(!isNic && /^[\d+\s-]{7,}$/.test(typed) ? typed : "")
+    setNewName(!isNic && /[a-zA-Z]/.test(typed) ? typed : "")
     setNewAddress("")
     setAddOpen(true)
   }
 
   async function addCustomer(e: React.FormEvent) {
     e.preventDefault()
-    if (!newNic.trim()) {
-      toast.error("Enter the NIC: the transfer is verified with the receiving customer's full NIC.")
-      return
-    }
     setAdding(true)
     try {
       const res = await createCustomerOnTheFly({
         name: newName.trim(),
         phone: newPhone.trim(),
-        nic: newNic.trim(),
+        nic: newNic.trim() || null,
         address: newAddress.trim() || null,
       })
       if (!res.success || !res.customer) {
@@ -158,16 +183,13 @@ export function AdvanceTransferByNic({
         return
       }
       const created = res.customer
-      if (res.alreadyExisted && !nicEquals(created.nic, newNic)) {
+      if (res.alreadyExisted && newNic.trim() && !nicEquals(created.nic, newNic)) {
         toast.error(
-          `A customer with this phone number already exists (${created.name}${created.nic ? `, NIC ${created.nic}` : ""}). Search them by NIC instead.`,
+          `A customer with this phone number already exists (${created.name}${created.nic ? `, NIC ${created.nic}` : ""}). Search them instead.`,
         )
         return
       }
-      target.seed(newNic.trim(), [
-        { id: created.id, name: created.name, nic: created.nic, phone: created.phone, availableBalance: 0, advances: [] },
-      ])
-      setTargetId(created.id)
+      pickReceiver({ id: created.id, name: created.name, nic: created.nic, phone: created.phone })
       setAddOpen(false)
       toast.success(`${res.alreadyExisted ? "Found" : "Added"} ${created.name} and selected as the receiver.`)
     } catch (error) {
@@ -178,19 +200,18 @@ export function AdvanceTransferByNic({
   }
 
   async function transfer() {
-    if (!selectedAdvance || !targetCustomer) return
+    if (!selectedAdvance || !receiver) return
     setSaving(true)
     setServerError(null)
     try {
       const result = await transferAdvancePayment(selectedAdvance.id, {
-        targetCustomerId: targetCustomer.id,
+        targetCustomerId: receiver.id,
         targetVehicleId: changeBike ? bikeChoice.vehicleId : "",
         targetVehicleModelId: changeBike ? bikeChoice.modelId : "",
         transferNote: note,
         transferAmount: amountNumber,
-        // What was typed in the two NIC searches: the server checks each against the customer found.
-        sourceNic: normalizeNic(source.term) ?? "",
-        targetNic: normalizeNic(target.term) ?? "",
+        // The advance holder's full NIC, as typed (normalised): the server checks it against the holder.
+        sourceNic: sourceNic ?? "",
       })
       if (!result.success) {
         setServerError(result.error)
@@ -198,17 +219,18 @@ export function AdvanceTransferByNic({
         return
       }
       toast.success(
-        `Transferred ${money(result.transferred)} to ${targetCustomer.name}. ${money(result.remaining)} left on the source advance.`,
+        `Transferred ${money(result.transferred)} to ${receiver.name}. ${money(result.remaining)} left on the source advance.`,
       )
       setChangeBike(false)
       setBikeChoice(emptyBikeChoice)
       setAdvanceId("")
-      setTargetId("")
       setAmount("")
       setNote("")
-      // Clear the results: the balances shown are stale after a transfer.
-      source.reset()
-      target.reset()
+      // Clear the searches: the balances shown are stale after a transfer.
+      setSourceTerm("")
+      setReceiver(null)
+      setReceiverTerm("")
+      setVersion((v) => v + 1)
       router.refresh()
     } catch (error) {
       const message = error instanceof Error ? error.message : "Transfer failed."
@@ -227,31 +249,42 @@ export function AdvanceTransferByNic({
             <ArrowRightLeft className="size-4 text-primary" /> Transfer by NIC
           </CardTitle>
           <CardDescription>
-            Find the customer holding the advance, choose how much to move, then find who receives it.
+            Type the advance holder&apos;s full NIC (the search starts by itself), choose how much to move, then pick who receives it.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6 lg:grid-cols-2">
           <section className="space-y-3">
             <h3 className="text-sm font-semibold">1. From (advance holder)</h3>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                void source.run()
-              }}
-              className="flex gap-2"
-            >
+            <div className="relative">
               <Input
-                value={source.term}
-                onChange={(e) => source.setTerm(e.target.value)}
-                placeholder="Source customer NIC"
+                value={sourceTerm}
+                onChange={(e) => {
+                  setSourceTerm(e.target.value)
+                  setAdvanceId("")
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault()
+                    if (sourceKey) setSourceEnterKey(sourceKey)
+                  }
+                }}
+                placeholder="Advance holder's full NIC"
                 aria-label="Source customer NIC"
+                autoComplete="off"
               />
-              <Button type="submit" variant="outline" aria-busy={source.loading}>
-                {source.loading ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}
-              </Button>
-            </form>
-            {source.results?.length === 0 && <p className="text-sm text-muted-foreground">No customer found with that NIC.</p>}
-            {source.results?.map((customer) => (
+              {sourceSearch.loading && (
+                <LoaderCircle className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+              )}
+            </div>
+            {sourceTerm.trim() && !sourceNicValid && (
+              <p className="text-xs text-muted-foreground">
+                Type the full NIC (9 digits + V or X, or 12 digits). The search starts by itself.
+              </p>
+            )}
+            {sourceSearch.loading && <p className="text-sm text-muted-foreground">Searching…</p>}
+            {sourceSearch.error && <p className="text-sm text-destructive">{sourceSearch.error}</p>}
+            {sourceResults?.length === 0 && <p className="text-sm text-muted-foreground">No customer with this NIC.</p>}
+            {sourceResults?.map((customer) => (
               <div key={customer.id} className="space-y-2 rounded-lg border p-3">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-medium">
@@ -260,7 +293,7 @@ export function AdvanceTransferByNic({
                   <p className="text-sm font-semibold">{money(customer.availableBalance)} available</p>
                 </div>
                 {customer.advances.length === 0 && (
-                  <p className="text-xs text-muted-foreground">No unallocated advance.</p>
+                  <p className="text-xs text-muted-foreground">Customer found but has no pending advances.</p>
                 )}
                 {customer.advances.map((advance) => (
                   <label
@@ -289,49 +322,69 @@ export function AdvanceTransferByNic({
 
           <section className="space-y-3">
             <h3 className="text-sm font-semibold">2. To (receiving customer)</h3>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                void target.run()
-              }}
-              className="flex gap-2"
-            >
-              <Input
-                value={target.term}
-                onChange={(e) => target.setTerm(e.target.value)}
-                placeholder="Receiving customer NIC"
-                aria-label="Receiving customer NIC"
-              />
-              <Button type="submit" variant="outline" aria-busy={target.loading}>
-                {target.loading ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}
-              </Button>
-            </form>
-            {target.results?.length === 0 && <p className="text-sm text-muted-foreground">No customer found with that NIC.</p>}
-            {target.results?.map((customer) => (
-              <label
-                key={customer.id}
-                className={cn(
-                  "flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-sm",
-                  customer.id === targetId && "border-primary bg-primary/5",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="target-customer"
-                  className="accent-[var(--primary)]"
-                  checked={customer.id === targetId}
-                  onChange={() => setTargetId(customer.id)}
+            {receiver ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-primary bg-primary/5 p-3 text-sm">
+                <div>
+                  <p className="font-medium">{receiver.name}</p>
+                  <p className="text-xs text-muted-foreground" data-testid="receiver-nic">
+                    NIC: <span className="font-mono">{receiver.nic ?? "not on file"}</span> · {receiver.phone}
+                  </p>
+                </div>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setReceiver(null)}>
+                  Change
+                </Button>
+              </div>
+            ) : (
+              <div className="relative">
+                <Input
+                  value={receiverTerm}
+                  onChange={(e) => setReceiverTerm(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return
+                    e.preventDefault()
+                    const nic = normalizeNic(receiverTerm)
+                    const pick = suggestions?.find((c) => nicEquals(c.nic, nic)) ?? suggestions?.[0]
+                    if (pick) pickReceiver(pick)
+                  }}
+                  placeholder="Receiving customer: name, phone or NIC"
+                  aria-label="Receiving customer"
+                  autoComplete="off"
                 />
-                <span className="flex-1">
-                  {customer.name} <span className="font-mono text-xs text-muted-foreground">{customer.nic}</span>
-                </span>
-                <span className="text-xs text-muted-foreground">holds {money(customer.availableBalance)}</span>
-              </label>
-            ))}
-            {target.results?.length === 0 && (
-              <Button type="button" variant="outline" size="sm" className="gap-2" onClick={openAddCustomer}>
-                <UserPlus className="size-4" /> Add this customer
-              </Button>
+                {receiverSearch.loading && (
+                  <LoaderCircle className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+                )}
+                {receiverQuery.length > 0 && receiverQuery.length < 3 && (
+                  <p className="mt-1 text-xs text-muted-foreground">Type at least 3 characters.</p>
+                )}
+                {receiverKey && !receiverSearch.loading && (
+                  <div role="listbox" aria-label="Customer suggestions" className="mt-1 rounded-lg border bg-popover p-1 shadow-sm">
+                    {receiverSearch.error && <p className="p-2 text-xs text-destructive">{receiverSearch.error}</p>}
+                    {suggestions?.map((customer) => (
+                      <button
+                        key={customer.id}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-accent"
+                        onClick={() => pickReceiver(customer)}
+                      >
+                        <span className="font-medium">{customer.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          <span className="font-mono">{customer.nic ?? "no NIC"}</span> · {customer.phone}
+                        </span>
+                      </button>
+                    ))}
+                    {suggestions?.length === 0 && (
+                      <p className="p-2 text-xs text-muted-foreground">No customer matches.</p>
+                    )}
+                    {suggestions?.length === 0 && (
+                      <Button type="button" variant="outline" size="sm" className="m-1 gap-2" onClick={openAddCustomer}>
+                        <UserPlus className="size-4" /> Add new customer
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             <div className="space-y-2 pt-2">
@@ -356,12 +409,6 @@ export function AdvanceTransferByNic({
               {sameCustomer && (
                 <p role="alert" className="text-xs font-medium text-destructive">
                   Same customer — use Change bike instead. (Advance Payments → ⋯ → Change bike, or the table below.)
-                </p>
-              )}
-              {selectedAdvance && targetCustomer && !sameCustomer && !(sourceVerified && targetVerified) && (
-                <p className="text-xs text-amber-600">
-                  Verify both customers: type the full NIC of the advance holder and of the receiving customer in the two
-                  search boxes. A part of a NIC finds a customer but does not verify them.
                 </p>
               )}
               {selectedAdvance && (
@@ -399,10 +446,10 @@ export function AdvanceTransferByNic({
                   )}
                 </div>
               )}
-              {selectedAdvance && targetCustomer && !sameCustomer && (
+              {selectedAdvance && receiver && !sameCustomer && (
                 <p className="rounded-md bg-muted/50 p-2 text-xs" data-testid="transfer-summary">
                   <span className="font-semibold">{sourceCustomer?.name}</span> →{" "}
-                  <span className="font-semibold">{targetCustomer.name}</span>,{" "}
+                  <span className="font-semibold">{receiver.name}</span>,{" "}
                   {toBike ? (
                     <>
                       {fromBike} → <span className="font-semibold">{toBike}</span>
@@ -488,7 +535,7 @@ export function AdvanceTransferByNic({
           <DialogHeader>
             <DialogTitle>Add receiving customer</DialogTitle>
             <DialogDescription>
-              The transfer is verified with the receiver&apos;s full NIC. A NIC already used by another customer is refused.
+              A NIC already used by another customer is refused.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={addCustomer} className="space-y-3">
@@ -497,8 +544,8 @@ export function AdvanceTransferByNic({
               <Input id="recv-name" required value={newName} onChange={(e) => setNewName(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="recv-nic">NIC *</Label>
-              <Input id="recv-nic" required value={newNic} onChange={(e) => setNewNic(e.target.value)} />
+              <Label htmlFor="recv-nic">NIC</Label>
+              <Input id="recv-nic" value={newNic} onChange={(e) => setNewNic(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="recv-phone">Phone *</Label>
