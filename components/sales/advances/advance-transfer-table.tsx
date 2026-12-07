@@ -78,13 +78,11 @@ function TransferAdvanceDialog({
       // Empty keeps the advance's current bike.
       targetVehicleId: "",
       sourceNic: "",
-      targetNic: "",
     },
   })
   // The money only moves when the full NIC of both people is typed (not prefilled: it is the verification).
   const targetCustomer = customers.find((c) => c.id === form.watch("targetCustomerId"))
   const sourceVerified = nicEquals(advance?.nicNumber, form.watch("sourceNic"))
-  const targetVerified = nicEquals(targetCustomer?.nic, form.watch("targetNic"))
 
   async function onSubmit(values: TransferAdvancePaymentInput) {
     if (!advance) return
@@ -94,7 +92,6 @@ function TransferAdvanceDialog({
       const result = await transferAdvancePayment(advance.id, {
         ...values,
         sourceNic: values.sourceNic ?? "",
-        targetNic: values.targetNic ?? "",
       })
       if (!result.success) {
         setServerError(result.error)
@@ -170,7 +167,7 @@ function TransferAdvanceDialog({
 
           <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
             <p className="text-xs font-medium">
-              NIC verification: type the full NIC of each customer to confirm who the money moves between.
+              NIC verification: type the advance holder&apos;s full NIC to confirm the transfer.
             </p>
             <div className="space-y-1.5">
               <Label htmlFor="advance-transfer-source-nic">
@@ -183,18 +180,12 @@ function TransferAdvanceDialog({
                 {...form.register("sourceNic")}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="advance-transfer-target-nic">
-                Receiving customer&apos;s NIC (full) to confirm{targetCustomer ? ` — ${targetCustomer.name}` : ""}
-              </Label>
-              <Input
-                id="advance-transfer-target-nic"
-                autoComplete="off"
-                disabled={!targetCustomer}
-                aria-invalid={Boolean(form.watch("targetNic")) && !targetVerified}
-                {...form.register("targetNic")}
-              />
-            </div>
+            {targetCustomer && (
+              <p className="text-xs" data-testid="receiver-nic">
+                <span className="text-muted-foreground">Receiving customer NIC: </span>
+                <span className="font-mono font-medium">{targetCustomer.nic ?? "not on file"}</span>
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -256,7 +247,6 @@ function TransferAdvanceDialog({
                 form.formState.isSubmitting ||
                 !advance ||
                 !sourceVerified ||
-                !targetVerified ||
                 customers.length === 0
               }
             >

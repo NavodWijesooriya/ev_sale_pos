@@ -49,8 +49,9 @@ export const transferAdvancePaymentSchema = z.object({
   transferNote: z.string().trim().max(1000).optional().or(z.literal("")),
   /** Part of the advance to move; leave out to transfer the whole remaining balance. */
   transferAmount: z.number().finite().positive("Enter an amount above zero.").optional(),
-  /** NIC verification: the FULL NIC of each customer (spaces and case ignored); required when the advance moves to another customer. */
+  /** NIC verification: the advance holder's FULL NIC (spaces and case ignored); required for a transfer. */
   sourceNic: z.string().trim().max(64).optional().or(z.literal("")),
+  /** Not checked any more: the receiver is chosen by id. Kept optional so older clients still validate. */
   targetNic: z.string().trim().max(64).optional().or(z.literal("")),
 })
 

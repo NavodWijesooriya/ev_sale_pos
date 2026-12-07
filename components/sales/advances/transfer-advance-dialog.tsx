@@ -80,7 +80,6 @@ export function TransferAdvanceDialog({
       targetVehicleId: "",
       transferNote: "",
       sourceNic: "",
-      targetNic: "",
     },
   })
   // Moving the advance to a different customer needs the NIC of both people.
@@ -88,7 +87,6 @@ export function TransferAdvanceDialog({
   const movesToAnotherCustomer = Boolean(targetCustomer)
   // Not prefilled: typing the full NIC is the verification. Submit stays off until both match.
   const sourceVerified = nicEquals(advance?.nicNumber, form.watch("sourceNic"))
-  const targetVerified = nicEquals(targetCustomer?.nic, form.watch("targetNic"))
 
   React.useEffect(() => {
     if (advance && open) {
@@ -98,7 +96,6 @@ export function TransferAdvanceDialog({
         targetVehicleId: "",
         transferNote: "",
         sourceNic: "",
-        targetNic: "",
       })
     }
   }, [advance, open, form])
@@ -204,7 +201,7 @@ export function TransferAdvanceDialog({
           {movesToAnotherCustomer && (
             <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
               <p className="text-[11px] font-medium text-foreground">
-                NIC verification: type the full NIC of each customer to confirm who the money moves between.
+                NIC verification: type the advance holder&apos;s full NIC to confirm the transfer.
               </p>
               <div className="space-y-1.5">
                 <Label htmlFor="sourceNic" className="text-xs font-semibold">
@@ -212,12 +209,10 @@ export function TransferAdvanceDialog({
                 </Label>
                 <Input id="sourceNic" autoComplete="off" className="h-9 text-xs" {...form.register("sourceNic")} />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="targetNic" className="text-xs font-semibold">
-                  Receiving customer&apos;s NIC (full) to confirm{targetCustomer ? ` (${targetCustomer.name})` : ""}
-                </Label>
-                <Input id="targetNic" autoComplete="off" className="h-9 text-xs" {...form.register("targetNic")} />
-              </div>
+              <p className="text-xs" data-testid="receiver-nic">
+                <span className="text-muted-foreground">Receiving customer NIC: </span>
+                <span className="font-mono font-medium">{targetCustomer?.nic ?? "not on file"}</span>
+              </p>
             </div>
           )}
 
@@ -286,7 +281,7 @@ export function TransferAdvanceDialog({
             <Button
               type="submit"
               size="sm"
-              disabled={isSubmitting || !sourceVerified || !targetVerified}
+              disabled={isSubmitting || !sourceVerified}
               className="text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-xs hover:bg-primary/90"
             >
               <ArrowRightLeft className="size-3.5" />

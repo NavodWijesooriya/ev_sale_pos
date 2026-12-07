@@ -247,21 +247,11 @@ export async function transferAdvancePayment(
         throw new Error("Same customer — use Change bike instead.")
       }
 
-      // Moving money to another customer needs the NIC of both people (same check as Transfer by NIC).
+      // Moving money to another customer needs the advance holder's full NIC.
       // Enforced here, not only in the screens: a missing or wrong NIC stops the transfer.
       if (!nicEquals(sourceAdvance.nicNumber, parsedInput.data.sourceNic)) {
         throw new Error(
           `Enter the advance holder's full NIC (${sourceAdvance.customer.name}) to verify the transfer. A part of the NIC is not enough.`,
-        )
-      }
-      if (!targetCustomer.nic) {
-        throw new Error(
-          `${targetCustomer.name} has no NIC on file, so the transfer cannot be verified. Add the customer's NIC first.`,
-        )
-      }
-      if (!nicEquals(targetCustomer.nic, parsedInput.data.targetNic)) {
-        throw new Error(
-          `Enter the receiving customer's full NIC (${targetCustomer.name}) to verify the transfer. A part of the NIC is not enough.`,
         )
       }
 
@@ -325,7 +315,7 @@ export async function transferAdvancePayment(
           customerId: targetCustomer.id,
           vehicleId: destBike.vehicleId,
           vehicleModelId: destBike.vehicleModelId,
-          nicNumber: targetCustomer.nic ?? sourceAdvance.nicNumber,
+          nicNumber: targetCustomer.nic || "N/A",
           // A TIN belongs to the person who gave it, so it does not follow the advance to another customer.
           tinNumber: null,
           bikeModel: destBike.bikeModel,
