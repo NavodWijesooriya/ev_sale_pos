@@ -153,7 +153,7 @@ export function HelpCenterView({
                       <li><strong>Branch Manager:</strong> Full operational control over inventory, sales, and service records for their assigned branch.</li>
                       <li><strong>Sales Rep:</strong> Can browse stock, create customer records, and generate new POS sales & lease quotes.</li>
                       <li><strong>Cashier:</strong> Fast POS terminal checkout, invoice printing, and payment collection.</li>
-                      <li><strong>Technician:</strong> Maintenance logging, battery serial inspection, and DMT service job cards.</li>
+                      <li><strong>Technician:</strong> Maintenance logging, battery serial inspection, and RMV service job cards.</li>
                     </ul>
                   </li>
                   <li>

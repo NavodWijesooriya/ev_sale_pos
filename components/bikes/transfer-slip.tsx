@@ -94,7 +94,7 @@ export function TransferSlip({ data }: { data: TransferSlipData }) {
           <div>Transfer fee: <strong>{data.transferFee > 0 ? money(data.transferFee) : "None"}</strong></div>
           <div>Recorded by: <strong>{data.staffName}</strong></div>
           <div style={{ gridColumn: "1 / -1" }}>Reason / notes: {data.reason || "-"}</div>
-          {data.dmtOwnerUpdated && <div style={{ gridColumn: "1 / -1" }}>DMT / RMV registration is to be done in the new owner&apos;s name.</div>}
+          {data.dmtOwnerUpdated && <div style={{ gridColumn: "1 / -1" }}>RMV registration is to be done in the new owner&apos;s name.</div>}
         </div>
 
         <div style={{ marginTop: 12, fontSize: 12 }}>

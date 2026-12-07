@@ -346,7 +346,7 @@ export function TransferOwnershipDialog({ vehicles, buttonLabel = "Transfer owne
                       <label className="flex items-start gap-2">
                         <Checkbox id="transfer-move-dmt" checked={moveDmt} onCheckedChange={(checked) => setMoveDmt(Boolean(checked))} />
                         <span>
-                          The DMT / RMV registration is not completed yet. <strong>Do the registration in the new owner&apos;s name.</strong>
+                          The RMV registration is not completed yet. <strong>Do the registration in the new owner&apos;s name.</strong>
                           <span className="block text-xs text-muted-foreground">
                             The registration record moves to the new owner; the previous owner is kept in the transfer history.
                           </span>

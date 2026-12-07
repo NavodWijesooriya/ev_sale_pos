@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Download, FileSignature, Search } from "lucide-react"
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Download, FileSignature, Search } from "lucide-react"
 import type { DeliveryOrdersData, DeliveryOrderRow } from "@/app/actions/documents"
 import { DeliveryOrderActions } from "@/components/documents/delivery-order-actions"
 import { Badge } from "@/components/ui/badge"
@@ -70,9 +70,25 @@ function SortHeader({ label, sortKey, sort, onSort, className = "" }: { label: s
 }
 
 /** Finance sales and where each one is between "finance approved" and "finance company paid". */
-export function DeliveryOrdersView({ data, initialTab = "AWAITING_DO" }: { data: DeliveryOrdersData; initialTab?: DoStage }) {
-  const [tab, setTab] = React.useState<DoStage>(initialTab)
+export function DeliveryOrdersView({
+  data,
+  initialTab = "AWAITING_DO",
+  focusSaleId = null,
+  backTo = null,
+}: {
+  data: DeliveryOrdersData
+  initialTab?: DoStage
+  /** Opened from a customer profile: jump to this sale's row (and open "Record DO" when it has none yet). */
+  focusSaleId?: string | null
+  backTo?: { id: string; name: string } | null
+}) {
+  const focusRow = focusSaleId ? data.rows.find((row) => row.saleId === focusSaleId) : undefined
+  const [tab, setTab] = React.useState<DoStage>(focusRow ? focusRow.stage : initialTab)
   const [query, setQuery] = React.useState("")
+  React.useEffect(() => {
+    if (!focusSaleId) return
+    document.getElementById(`do-sale-${focusSaleId}`)?.scrollIntoView({ block: "center", behavior: "smooth" })
+  }, [focusSaleId])
   const [sort, setSort] = React.useState<SortState>({ key: "aging", dir: "desc" })
 
   const counts = React.useMemo(() => {
@@ -131,6 +147,11 @@ export function DeliveryOrdersView({ data, initialTab = "AWAITING_DO" }: { data:
 
   return (
     <div className="space-y-6">
+      {backTo && (
+        <Link href={`/dashboard/customers/${backTo.id}?tab=delivery-orders`} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline" data-testid="back-to-customer">
+          <ArrowLeft className="size-3.5" /> Back to {backTo.name}
+        </Link>
+      )}
       <header className="flex flex-col gap-3 border-b pb-5 xl:flex-row xl:items-end xl:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <span className="mt-0.5 hidden size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary sm:flex">
@@ -187,7 +208,7 @@ export function DeliveryOrdersView({ data, initialTab = "AWAITING_DO" }: { data:
                 </TableRow>
               )}
               {visible.map((row) => (
-                <DoRow key={row.saleId} row={row} data={data} tab={tab} showDoAmountColumn={showDoAmountColumn} />
+                <DoRow key={row.saleId} row={row} data={data} tab={tab} showDoAmountColumn={showDoAmountColumn} focused={row.saleId === focusSaleId} />
               ))}
             </TableBody>
           </Table>
@@ -197,16 +218,19 @@ export function DeliveryOrdersView({ data, initialTab = "AWAITING_DO" }: { data:
   )
 }
 
-function DoRow({ row, data, tab, showDoAmountColumn }: { row: DeliveryOrderRow; data: DeliveryOrdersData; tab: DoStage; showDoAmountColumn: boolean }) {
+function DoRow({ row, data, tab, showDoAmountColumn, focused }: { row: DeliveryOrderRow; data: DeliveryOrdersData; tab: DoStage; showDoAmountColumn: boolean; focused: boolean }) {
   const diff = amountDifference(row)
   return (
-    <TableRow data-testid="do-row">
+    <TableRow id={`do-sale-${row.saleId}`} data-testid="do-row" data-focused={focused ? "true" : undefined} className={focused ? "bg-primary/5 ring-2 ring-inset ring-primary/50" : undefined}>
       <TableCell className="whitespace-normal">
         <Link href={`/dashboard/sales/${row.saleId}`} className="font-medium hover:underline">
           {row.invoiceNumber}
         </Link>
         <p className="text-xs text-muted-foreground">
-          {row.customerName} · {row.customerPhone}
+          <Link href={`/dashboard/customers/${row.customerId}?tab=delivery-orders`} className="hover:underline" data-testid="do-customer-link">
+            {row.customerName}
+          </Link>{" "}
+          · {row.customerPhone}
         </p>
         <p className="text-xs text-muted-foreground">
           {row.vehicle} · {row.chassisNumber} · {row.branchName}
@@ -305,7 +329,7 @@ function DoRow({ row, data, tab, showDoAmountColumn }: { row: DeliveryOrderRow; 
       </TableCell>
       <TableCell className="text-right">
         <div className="flex justify-end">
-          <DeliveryOrderActions row={row} canManage={data.canManage} canOverride={data.canOverride} />
+          <DeliveryOrderActions row={row} canManage={data.canManage} canOverride={data.canOverride} autoOpenDo={focused && !row.doNumber} />
         </div>
       </TableCell>
     </TableRow>

@@ -89,11 +89,11 @@ async function findBlockers(client: Client, sale: {
     })
   }
 
-  // 3. The DMT / RMV registration is finished and the number plate is issued.
+  // 3. The RMV registration is finished and the number plate is issued.
   if (sale.dmtStatus === DMTStatus.Completed) {
     blockers.push({
       code: "DMT_COMPLETED",
-      message: "The DMT / RMV registration is Completed (the number plate is issued).",
+      message: "The RMV registration is Completed (the number plate is issued).",
     })
   }
 
@@ -196,7 +196,7 @@ export async function getSaleCancelPreview(saleId: string): Promise<{ success: t
     ]
     if (sale.partsTotal > 0) effects.push(`The spare parts & accessories on this invoice (${money(sale.partsTotal)}) go back into stock at the branch they were sold from (movement "Sale cancelled").`)
     if (sale.financeDetail) effects.push("The finance receivable is cancelled and leaves Pending receivables and the dashboard.")
-    if (sale.dmtRegistration) effects.push("The DMT / RMV record is cancelled and leaves Pending DMT.")
+    if (sale.dmtRegistration) effects.push("The RMV record is cancelled and leaves Pending RMV.")
     if (sale.paymentType === "FINANCE") effects.push("Its Delivery Order record (if any) is cancelled.")
     if (sale.advancePaymentId) effects.push(`The customer advance used on this sale (${money(sale.advanceDeducted)}) goes back to Pending, so it can be used again or refunded.`)
     effects.push("The sale stays in Sales History marked CANCELLED, and is left out of revenue, commission, payroll and sales reports.")
@@ -319,7 +319,7 @@ export async function cancelSale(input: CancelSaleInput): Promise<{ success: tru
           "staff commission voided",
           settled.length ? `commission already settled and now voided: ${settled.join(", ")}` : "commission settlements voided",
           sale.financeDetail ? "finance receivable cancelled" : null,
-          sale.dmtRegistration ? "DMT record cancelled" : null,
+          sale.dmtRegistration ? "RMV record cancelled" : null,
           sale.advancePaymentId ? `advance ${money(sale.advanceDeducted)} back to Pending` : null,
           refundAmount > 0 ? `refund ${money(refundAmount)} by ${refundMethodLabel(refundMethod)}` : "no refund",
         ].filter(Boolean)
