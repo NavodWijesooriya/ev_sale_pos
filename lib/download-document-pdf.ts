@@ -16,6 +16,8 @@ export function printDocumentA4(element: HTMLElement) {
 export async function downloadDocumentPdf(
   element: HTMLElement,
   filename: string,
+  /** paginate: a document taller than one A4 page flows onto more pages instead of shrinking to fit one. */
+  options: { paginate?: boolean } = {},
 ) {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
     import("html2canvas"),
@@ -30,7 +32,8 @@ export async function downloadDocumentPdf(
     onclone: (clonedDocument) => {
       // 1. Remove stylesheets with modern oklch/lab definitions that crash html2canvas's parser
       const styles = Array.from(
-        clonedDocument.querySelectorAll("style, link[rel='stylesheet']")
+        // A <style data-keep> holds a document's own plain CSS (the invoice), so it stays.
+        clonedDocument.querySelectorAll("style:not([data-keep]), link[rel='stylesheet']")
       )
       styles.forEach((style) => {
         style.remove()
@@ -65,7 +68,26 @@ export async function downloadDocumentPdf(
   })
   const pageWidth = 210
   const pageHeight = 297
-  const margin = 0
+  // A4 is 1:1.414. A document up to ~12% taller still shrinks onto one page; a longer one is cut into pages.
+  const fitsOnePage = canvas.height / canvas.width <= (pageHeight / pageWidth) * 1.12
+  if (options.paginate && !fitsOnePage) {
+    const pageCanvasHeight = Math.floor((canvas.width * pageHeight) / pageWidth)
+    const marginMm = 0
+    for (let offset = 0, page = 0; offset < canvas.height; offset += pageCanvasHeight, page++) {
+      const slice = document.createElement("canvas")
+      slice.width = canvas.width
+      slice.height = Math.min(pageCanvasHeight, canvas.height - offset)
+      const context = slice.getContext("2d")
+      if (!context) throw new Error("The document could not be rendered for PDF download.")
+      context.fillStyle = "#ffffff"
+      context.fillRect(0, 0, slice.width, slice.height)
+      context.drawImage(canvas, 0, offset, canvas.width, slice.height, 0, 0, canvas.width, slice.height)
+      if (page > 0) pdf.addPage()
+      pdf.addImage(slice.toDataURL("image/jpeg", 0.98), "JPEG", marginMm, marginMm, pageWidth, (slice.height * pageWidth) / slice.width)
+    }
+    pdf.save(`${filename}.pdf`)
+    return
+  }
   const scale = Math.min(
     pageWidth / canvas.width,
     pageHeight / canvas.height,

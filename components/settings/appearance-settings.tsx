@@ -34,6 +34,12 @@ interface AppearanceSettingsProps {
     domain: string | null
     phone: string | null
     logoUrl: string | null
+    legalName: string | null
+    brNumber: string | null
+    vatNumber: string | null
+    email: string | null
+    website: string | null
+    invoiceTerms: string | null
   }
 }
 
@@ -48,6 +54,12 @@ export function AppearanceSettings({ initialData }: AppearanceSettingsProps) {
   const [businessName, setBusinessName] = React.useState(initialData.businessName || "")
   const [phone, setPhone] = React.useState(initialData.phone || "")
   const [logoUrl, setLogoUrl] = React.useState(initialData.logoUrl || "")
+  const [legalName, setLegalName] = React.useState(initialData.legalName || "")
+  const [brNumber, setBrNumber] = React.useState(initialData.brNumber || "")
+  const [vatNumber, setVatNumber] = React.useState(initialData.vatNumber || "")
+  const [orgEmail, setOrgEmail] = React.useState(initialData.email || "")
+  const [website, setWebsite] = React.useState(initialData.website || "")
+  const [invoiceTerms, setInvoiceTerms] = React.useState(initialData.invoiceTerms || "")
   const [selectedTheme, setSelectedTheme] = React.useState("cyan")
   const [headline, setHeadline] = React.useState("Electrify Your Ride With Zero Emissions")
   const [tagline, setTagline] = React.useState("Explore live electric bike and scooter stock with transparent prices and instant lease quotes.")
@@ -64,6 +76,12 @@ export function AppearanceSettings({ initialData }: AppearanceSettingsProps) {
         businessName,
         phone,
         logoUrl,
+        legalName,
+        brNumber,
+        vatNumber,
+        email: orgEmail,
+        website,
+        invoiceTerms,
       })
 
       if (res.success) {
@@ -146,6 +164,51 @@ export function AppearanceSettings({ initialData }: AppearanceSettingsProps) {
                     onChange={setLogoUrl}
                     label="Dealership logo"
                     helperText="PNG, JPG or WebP up to 10MB. Shown on your public showroom."
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Invoice & legal details */}
+            <Card className="border border-border/80 shadow-xs">
+              <CardHeader>
+                <CardTitle className="text-sm font-bold">Invoice &amp; legal details</CardTitle>
+                <CardDescription className="text-xs">
+                  Printed on invoices. With a VAT number the sale document is titled TAX INVOICE; without one it is titled
+                  INVOICE. Anything left empty is simply not printed.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="legalName" className="text-xs font-semibold">Legal / trading name</Label>
+                  <Input id="legalName" value={legalName} onChange={(e) => setLegalName(e.target.value)} placeholder="Defaults to the dealership name" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="brNumber" className="text-xs font-semibold">Business registration (BR) no.</Label>
+                  <Input id="brNumber" value={brNumber} onChange={(e) => setBrNumber(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="vatNumber" className="text-xs font-semibold">VAT registration / TIN no.</Label>
+                  <Input id="vatNumber" value={vatNumber} onChange={(e) => setVatNumber(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="orgEmail" className="text-xs font-semibold">Email</Label>
+                  <Input id="orgEmail" type="email" value={orgEmail} onChange={(e) => setOrgEmail(e.target.value)} />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="orgWebsite" className="text-xs font-semibold">Website</Label>
+                  <Input id="orgWebsite" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="e.g. jayakodigroup.lk (defaults to your custom domain)" />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="invoiceTerms" className="text-xs font-semibold">Terms &amp; conditions</Label>
+                  <textarea
+                    id="invoiceTerms"
+                    rows={3}
+                    maxLength={2000}
+                    value={invoiceTerms}
+                    onChange={(e) => setInvoiceTerms(e.target.value)}
+                    placeholder="Leave empty to use the standard short terms."
+                    className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
                   />
                 </div>
               </CardContent>

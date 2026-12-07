@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation"
 import { getAuthSession } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { PrintableInvoice } from "@/components/sales/printable-invoice"
+import { resolveInvoiceWebsite, safeBrandColor } from "@/lib/invoice-branding"
 
 export const instant = false
 
@@ -44,9 +45,21 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
           businessName: true,
           phone: true,
           logoUrl: true,
-          domain: true,
           subdomain: true,
+          customDomain: true,
+          legalName: true,
+          brNumber: true,
+          vatNumber: true,
+          email: true,
+          website: true,
+          invoiceTerms: true,
+          storefrontSettings: { select: { accentColor: true } },
         },
+      },
+      deliveryOrder: { select: { doNumber: true } },
+      payments: {
+        orderBy: { createdAt: "asc" },
+        select: { id: true, amount: true, paymentMethod: true, chequeNumber: true, bankName: true },
       },
       branch: {
         select: {
@@ -114,11 +127,30 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
     notFound()
   }
 
-  const { partLines, ...rest } = sale
+  const { partLines, organization, payments, ...rest } = sale
   return (
     <PrintableInvoice
       sale={{
         ...rest,
+        organization: {
+          id: organization.id,
+          businessName: organization.businessName,
+          phone: organization.phone,
+          logoUrl: organization.logoUrl,
+          legalName: organization.legalName,
+          brNumber: organization.brNumber,
+          vatNumber: organization.vatNumber,
+          email: organization.email,
+          websiteDisplay: resolveInvoiceWebsite({
+            website: organization.website,
+            customDomain: organization.customDomain,
+            subdomain: organization.subdomain,
+            platformRootDomain: process.env.PLATFORM_ROOT_DOMAIN,
+          }),
+          invoiceTerms: organization.invoiceTerms,
+          brandColor: safeBrandColor(organization.storefrontSettings?.accentColor),
+        },
+        payments,
         partLines: partLines.map((l) => ({
           id: l.id,
           sku: l.sku,

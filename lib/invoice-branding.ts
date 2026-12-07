@@ -1,0 +1,61 @@
+/** Branding and legal details printed on invoices. Pure: shared by the server page and the print components. */
+
+export const FALLBACK_BRAND_COLOR = "#0f5132"
+
+export const DEFAULT_INVOICE_TERMS =
+  "Goods once sold are not returnable or refundable. Warranty applies to manufacturing defects only, as stated on the warranty card, and is void for misuse, accidents or unauthorised repairs. Please check the vehicle and accessories before taking delivery."
+
+/** A #rrggbb colour, or the fallback. */
+export function safeBrandColor(value: string | null | undefined): string {
+  return value && /^#[0-9a-fA-F]{6}$/.test(value.trim()) ? value.trim() : FALLBACK_BRAND_COLOR
+}
+
+/** rgba() string of a #rrggbb colour (a soft tint for fills). */
+export function brandTint(hex: string, alpha: number): string {
+  const color = safeBrandColor(hex)
+  const r = parseInt(color.slice(1, 3), 16)
+  const g = parseInt(color.slice(3, 5), 16)
+  const b = parseInt(color.slice(5, 7), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+function cleanHost(value: string | null | undefined): string | null {
+  const host = (value ?? "").trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "")
+  return host || null
+}
+
+/**
+ * The website printed on an invoice: the one typed in Settings, else the dealership's own custom domain, else its
+ * storefront address (<subdomain>.<platform root domain>). Nothing when none exists, so the line is hidden.
+ * The internal placeholder `domain` column (e.g. "dealer.local") is never used.
+ */
+export function resolveInvoiceWebsite(org: {
+  website?: string | null
+  customDomain?: string | null
+  subdomain?: string | null
+  platformRootDomain?: string | null
+}): string | null {
+  const explicit = cleanHost(org.website)
+  if (explicit) return explicit
+  const custom = cleanHost(org.customDomain)
+  if (custom) return custom
+  const root = cleanHost(org.platformRootDomain?.split(",")[0])
+  const sub = (org.subdomain ?? "").trim()
+  if (sub && root && !root.endsWith(".local")) return `${sub}.${root}`
+  return null
+}
+
+export interface InvoiceOrganization {
+  id: string
+  businessName: string
+  phone?: string | null
+  logoUrl?: string | null
+  legalName?: string | null
+  brNumber?: string | null
+  vatNumber?: string | null
+  email?: string | null
+  /** Resolved on the server with resolveInvoiceWebsite. */
+  websiteDisplay?: string | null
+  invoiceTerms?: string | null
+  brandColor?: string | null
+}

@@ -2,13 +2,14 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { ArrowLeft, Download, Printer } from "lucide-react"
+import { ArrowLeft, Download, Printer, Zap } from "lucide-react"
 import { toast } from "sonner"
 import { CancelPartsSaleButton } from "@/components/sales/cancel-parts-sale-button"
-import { PartsInvoiceSection } from "@/components/sales/parts-invoice-section"
+import { brandVars, InvoiceStyles } from "@/components/sales/invoice-styles"
 import { Button } from "@/components/ui/button"
 import { formatLKR } from "@/lib/currency"
-import { downloadDocumentPdf, printDocumentA4 } from "@/lib/download-document-pdf"
+import { downloadDocumentPdf } from "@/lib/download-document-pdf"
+import { DEFAULT_INVOICE_TERMS, type InvoiceOrganization } from "@/lib/invoice-branding"
 import type { PartInvoiceLine } from "@/lib/parts-sale"
 
 export interface PartsSaleInvoiceData {
@@ -24,41 +25,38 @@ export interface PartsSaleInvoiceData {
   cancelledAt: Date | string | null
   cancelReason: string | null
   totalAmount: number
-  organization: { businessName: string; phone: string | null; logoUrl: string | null }
+  organization: InvoiceOrganization
   branch: { name: string; location: string | null; contactNumber: string | null }
   lines: PartInvoiceLine[]
 }
 
 type Layout = "RECEIPT" | "A4"
 
-const mono = 'Consolas, "Courier New", monospace'
-const font = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+const mono = 'ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace'
 
 /** Parts & accessories only sale: a compact 80 mm receipt by default, with an A4 invoice option (print and PDF). */
 export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceData; canCancel: boolean }) {
   const documentRef = React.useRef<HTMLDivElement>(null)
   const [layout, setLayout] = React.useState<Layout>("RECEIPT")
   const [downloading, setDownloading] = React.useState(false)
+  const org = sale.organization
+  const dealerName = org.legalName?.trim() || org.businessName
   const cancelled = sale.status === "CANCELLED"
   const date = new Date(sale.saleDate).toLocaleString("en-LK", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
   const totalQty = sale.lines.reduce((sum, l) => sum + l.quantity, 0)
 
   function print() {
-    const element = documentRef.current
-    if (!element) return
     if (layout === "A4") {
-      printDocumentA4(element)
+      window.print()
       return
     }
     // Compact receipt: print on a roll (80 mm wide, height follows the content).
     const style = document.createElement("style")
     style.textContent = "@page { size: 80mm auto; margin: 2mm; }"
     document.head.appendChild(style)
-    element.classList.add("pdf-export")
     try {
       window.print()
     } finally {
-      element.classList.remove("pdf-export")
       style.remove()
     }
   }
@@ -67,7 +65,7 @@ export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceDa
     if (!documentRef.current) return
     setDownloading(true)
     try {
-      await downloadDocumentPdf(documentRef.current, `receipt-${sale.invoiceNumber}`)
+      await downloadDocumentPdf(documentRef.current, `receipt-${sale.invoiceNumber}`, { paginate: layout === "A4" })
     } catch (error) {
       console.error("Failed to download the receipt PDF.", error)
       toast.error("Failed to download the PDF. Please try again.")
@@ -77,8 +75,9 @@ export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceDa
   }
 
   return (
-    <main className="invoice-page" style={{ boxSizing: "border-box", minHeight: "100vh", padding: "24px 16px", backgroundColor: "#f1f5f9", color: "#0f172a", fontFamily: font }}>
-      <nav className="invoice-toolbar" aria-label="Receipt actions" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px", width: "100%", maxWidth: "210mm", margin: "0 auto 20px" }}>
+    <main className="invoice-page iv-page">
+      <InvoiceStyles />
+      <nav className="invoice-toolbar iv-toolbar" aria-label="Receipt actions" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px", width: "100%", maxWidth: "210mm", margin: "0 auto 20px" }}>
         <Link href="/dashboard/sales/parts">
           <Button variant="ghost" size="sm" className="gap-2" style={{ backgroundColor: "transparent", color: "#334155" }}>
             <ArrowLeft className="size-4" /> Back to parts sales
@@ -111,95 +110,244 @@ export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceDa
       <article
         ref={documentRef}
         data-pdf-document="parts-receipt"
-        className="print-document"
+        className={`iv-sheet${layout === "RECEIPT" ? " iv-receipt" : ""}`}
         aria-label={`Receipt ${sale.invoiceNumber}`}
-        style={{
-          boxSizing: "border-box",
-          width: layout === "RECEIPT" ? "80mm" : "210mm",
-          minHeight: layout === "RECEIPT" ? undefined : "297mm",
-          margin: "0 auto",
-          padding: layout === "RECEIPT" ? "5mm 4mm" : "12mm 14mm",
-          backgroundColor: "#ffffff",
-          color: "#0f172a",
-          boxShadow: "0 10px 25px -5px rgba(0,0,0,0.1)",
-          fontFamily: layout === "RECEIPT" ? mono : font,
-          fontSize: layout === "RECEIPT" ? "11px" : "12px",
-          lineHeight: 1.35,
-          position: "relative",
-        }}
+        style={brandVars(org.brandColor)}
       >
         {cancelled && (
-          <div data-testid="cancelled-watermark" aria-label="Cancelled" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", zIndex: 20 }}>
-            <div style={{ transform: "rotate(-30deg)", color: "rgba(220,38,38,0.55)", fontSize: layout === "RECEIPT" ? "34px" : "100px", fontWeight: 900, letterSpacing: "4px", border: "6px solid rgba(220,38,38,0.55)", borderRadius: "12px", padding: "4px 16px" }}>CANCELLED</div>
+          <div className="iv-watermark" data-testid="cancelled-watermark" aria-label="Cancelled">
+            <div style={layout === "RECEIPT" ? { fontSize: "34px", borderWidth: "5px" } : undefined}>CANCELLED</div>
           </div>
         )}
 
-        <header style={{ textAlign: layout === "RECEIPT" ? "center" : "left", paddingBottom: "8px", borderBottom: layout === "RECEIPT" ? "1px dashed #0f172a" : "2px solid #0f172a" }}>
-          {sale.organization.logoUrl && layout === "A4" && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={sale.organization.logoUrl} alt="" style={{ width: "52px", height: "52px", objectFit: "contain", marginBottom: "6px" }} />
-          )}
-          <div style={{ fontSize: layout === "RECEIPT" ? "14px" : "20px", fontWeight: 800 }}>{sale.organization.businessName}</div>
-          <div style={{ color: "#475569" }}>
-            {sale.branch.name}
-            {sale.branch.location ? `, ${sale.branch.location}` : ""}
-          </div>
-          {(sale.branch.contactNumber || sale.organization.phone) && <div style={{ color: "#475569" }}>Tel: {sale.branch.contactNumber || sale.organization.phone}</div>}
-          <div style={{ marginTop: "6px", fontWeight: 700, letterSpacing: "0.06em" }}>{layout === "RECEIPT" ? "SALES RECEIPT" : "INVOICE: SPARE PARTS & ACCESSORIES"}</div>
-        </header>
-
-        <section style={{ display: "grid", gridTemplateColumns: layout === "RECEIPT" ? "1fr" : "1fr 1fr", gap: "2px 16px", padding: "8px 0", borderBottom: layout === "RECEIPT" ? "1px dashed #0f172a" : "1px solid #cbd5e1" }}>
-          <div>
-            No: <strong>{sale.invoiceNumber}</strong>
-          </div>
-          <div>Date: {date}</div>
-          <div>
-            Customer: <strong>{sale.customerName}</strong>
-            {sale.customerPhone ? ` (${sale.customerPhone})` : ""}
-          </div>
-          <div>Served by: {sale.soldByName}</div>
-        </section>
-
-        {layout === "A4" ? (
-          <PartsInvoiceSection lines={sale.lines} title="Items" />
+        {layout === "RECEIPT" ? (
+          <>
+            <header className="center">
+              <div className="iv-name">{dealerName}</div>
+              <div className="iv-muted">
+                {sale.branch.name}
+                {sale.branch.location ? `, ${sale.branch.location}` : ""}
+              </div>
+              {(sale.branch.contactNumber || org.phone) && <div className="iv-muted">Tel {sale.branch.contactNumber || org.phone}</div>}
+              {(org.brNumber || org.vatNumber) && (
+                <div className="iv-muted">
+                  {org.brNumber ? `BR ${org.brNumber}` : ""}
+                  {org.brNumber && org.vatNumber ? " · " : ""}
+                  {org.vatNumber ? `VAT ${org.vatNumber}` : ""}
+                </div>
+              )}
+              {org.websiteDisplay && <div className="iv-muted">{org.websiteDisplay}</div>}
+              <div style={{ marginTop: "6px", fontWeight: 600, letterSpacing: "0.12em" }}>SALES RECEIPT</div>
+            </header>
+            <div className="rule" />
+            <div>
+              No: <strong>{sale.invoiceNumber}</strong>
+            </div>
+            <div>Date: {date}</div>
+            <div>
+              Customer: <strong>{sale.customerName}</strong>
+              {sale.customerPhone ? ` (${sale.customerPhone})` : ""}
+            </div>
+            <div>Served by: {sale.soldByName}</div>
+            <div className="rule" />
+            <section data-testid="receipt-lines">
+              {sale.lines.map((line) => (
+                <div key={line.id} style={{ marginBottom: "5px" }}>
+                  <div style={{ fontWeight: 600 }}>{line.itemName}</div>
+                  <div className="row">
+                    <span className="iv-muted">
+                      {line.sku} · {line.quantity} x {formatLKR(line.unitPrice)}
+                      {line.discount > 0 ? ` - ${formatLKR(line.discount)}` : ""}
+                    </span>
+                    <strong className="iv-money">{formatLKR(line.lineTotal)}</strong>
+                  </div>
+                </div>
+              ))}
+            </section>
+            <div className="rule" />
+            <div className="row">
+              <span>Items</span>
+              <span>{totalQty}</span>
+            </div>
+            <div className="row" style={{ fontSize: "15px", fontWeight: 700, marginTop: "2px" }}>
+              <span>TOTAL</span>
+              <span className="iv-money" data-testid="receipt-total">{formatLKR(sale.totalAmount)}</span>
+            </div>
+            <div className="row">
+              <span>Paid ({sale.paymentMethod})</span>
+              <span className="iv-money">{formatLKR(cancelled ? 0 : sale.totalAmount)}</span>
+            </div>
+            <div className="row" style={{ fontWeight: 600 }}>
+              <span>Balance</span>
+              <span className="iv-money">{formatLKR(0)}</span>
+            </div>
+            {sale.note && <p className="iv-muted" style={{ margin: "6px 0 0" }}>Note: {sale.note}</p>}
+            {cancelled && sale.cancelReason && <p style={{ color: "#b91c1c", margin: "4px 0 0" }}>Cancelled: {sale.cancelReason}</p>}
+            <div className="rule" />
+            <p className="center iv-muted">Thank you for your business.</p>
+            <p className="center" style={{ fontSize: "9px", color: "#9ca3af", marginTop: "4px" }}>Powered by Code GN</p>
+          </>
         ) : (
-          <section style={{ padding: "6px 0", borderBottom: "1px dashed #0f172a" }} data-testid="receipt-lines">
-            {sale.lines.map((line) => (
-              <div key={line.id} style={{ marginBottom: "5px" }}>
-                <div style={{ fontWeight: 700 }}>{line.itemName}</div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "#475569" }}>
-                    {line.sku} · {line.quantity} x {formatLKR(line.unitPrice)}
-                    {line.discount > 0 ? ` - ${formatLKR(line.discount)}` : ""}
-                  </span>
-                  <strong>{formatLKR(line.lineTotal)}</strong>
+          <>
+            <header className="iv-header">
+              <div className="iv-brand">
+                {org.logoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img className="iv-logo" src={org.logoUrl} alt="" />
+                ) : (
+                  <div className="iv-logo-fallback" aria-hidden="true">
+                    <Zap size={24} color="#ffffff" />
+                  </div>
+                )}
+                <div style={{ minWidth: 0 }}>
+                  <h1 className="iv-name">{dealerName}</h1>
+                  <div className="iv-contact">
+                    <div>
+                      {sale.branch.name}
+                      {sale.branch.location ? ` · ${sale.branch.location}` : ""}
+                    </div>
+                    {((sale.branch.contactNumber || org.phone) || org.email) && (
+                      <div>
+                        {sale.branch.contactNumber || org.phone ? `Tel ${sale.branch.contactNumber || org.phone}` : ""}
+                        {(sale.branch.contactNumber || org.phone) && org.email ? " · " : ""}
+                        {org.email ?? ""}
+                      </div>
+                    )}
+                    {(org.brNumber || org.vatNumber) && (
+                      <div>
+                        {org.brNumber ? `BR ${org.brNumber}` : ""}
+                        {org.brNumber && org.vatNumber ? " · " : ""}
+                        {org.vatNumber ? `VAT ${org.vatNumber}` : ""}
+                      </div>
+                    )}
+                    {org.websiteDisplay && <div>{org.websiteDisplay}</div>}
+                  </div>
                 </div>
               </div>
-            ))}
-          </section>
-        )}
+              <div className="iv-title-block">
+                <h2 className="iv-title">{org.vatNumber?.trim() ? "TAX INVOICE" : "INVOICE"}</h2>
+                <p className="iv-number" style={{ fontFamily: mono }}>{sale.invoiceNumber}</p>
+                <p className="iv-meta">{date}</p>
+                <p className="iv-meta">Payment · {sale.paymentMethod}</p>
+                <span className="iv-pill">
+                  <span className="iv-pill-dot" aria-hidden="true" />
+                  {cancelled ? "Cancelled" : "Paid"}
+                </span>
+              </div>
+            </header>
 
-        <section style={{ padding: "8px 0", display: "flex", flexDirection: "column", gap: "3px", marginLeft: layout === "A4" ? "auto" : undefined, width: layout === "A4" ? "55%" : undefined }}>
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span>Items</span>
-            <span>{totalQty}</span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: layout === "RECEIPT" ? "14px" : "16px", fontWeight: 800 }}>
-            <span>TOTAL</span>
-            <span data-testid="receipt-total">{formatLKR(sale.totalAmount)}</span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span>Paid ({sale.paymentMethod})</span>
-            <span>{formatLKR(cancelled ? 0 : sale.totalAmount)}</span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
-            <span>Balance</span>
-            <span>{formatLKR(0)}</span>
-          </div>
-        </section>
-        {sale.note && <p style={{ color: "#475569", margin: "4px 0" }}>Note: {sale.note}</p>}
-        {cancelled && sale.cancelReason && <p style={{ color: "#b91c1c", margin: "4px 0" }}>Cancelled: {sale.cancelReason}</p>}
-        <footer style={{ textAlign: "center", paddingTop: "8px", borderTop: layout === "RECEIPT" ? "1px dashed #0f172a" : "1px solid #cbd5e1", color: "#475569" }}>Thank you for your business.</footer>
+            <section className="iv-cards">
+              <div className="iv-card">
+                <p className="iv-label">Bill to</p>
+                <h3>{sale.customerName}</h3>
+                <dl className="iv-kv" style={{ margin: 0 }}>
+                  {sale.customerPhone && (
+                    <>
+                      <dt>Phone</dt>
+                      <dd>{sale.customerPhone}</dd>
+                    </>
+                  )}
+                </dl>
+              </div>
+              <div className="iv-card">
+                <p className="iv-label">Sale details</p>
+                <h3>{sale.branch.name}</h3>
+                <dl className="iv-kv" style={{ margin: 0 }}>
+                  <dt>Served by</dt>
+                  <dd>{sale.soldByName}</dd>
+                  <dt>Invoice no.</dt>
+                  <dd style={{ fontFamily: mono }}>{sale.invoiceNumber}</dd>
+                </dl>
+              </div>
+            </section>
+
+            <section className="iv-section" data-testid="invoice-parts-section">
+              <div className="iv-section-head">
+                <span className="iv-label">Spare parts &amp; accessories</span>
+                <span className="iv-label" style={{ letterSpacing: "0.08em" }}>Amounts in LKR</span>
+              </div>
+              <table className="iv-table" style={{ tableLayout: "fixed" }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: "15%" }}>SKU</th>
+                    <th>Item</th>
+                    <th className="c" style={{ width: "7%" }}>Qty</th>
+                    <th className="r" style={{ width: "15%" }}>Unit price</th>
+                    <th className="r" style={{ width: "12%" }}>Discount</th>
+                    <th className="r" style={{ width: "16%" }}>Line total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sale.lines.map((line) => (
+                    <tr key={line.id}>
+                      <td style={{ fontFamily: mono, fontSize: "10.5px", overflowWrap: "anywhere" }}>{line.sku}</td>
+                      <td>{line.itemName}</td>
+                      <td className="c">{line.quantity}</td>
+                      <td className="r iv-money">{formatLKR(line.unitPrice)}</td>
+                      <td className="r iv-money">{line.discount > 0 ? formatLKR(line.discount) : "–"}</td>
+                      <td className="r iv-money" style={{ fontWeight: 600 }}>{formatLKR(line.lineTotal)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+
+            <div className="iv-bottom">
+              <div className="iv-bottom-grid">
+                <div>
+                  {sale.note && (
+                    <>
+                      <p className="iv-label">Note</p>
+                      <p style={{ marginTop: "4px", fontSize: "11.5px" }}>{sale.note}</p>
+                    </>
+                  )}
+                  {cancelled && sale.cancelReason && <p style={{ color: "#b91c1c", marginTop: "6px", fontSize: "11.5px" }}>Cancelled: {sale.cancelReason}</p>}
+                </div>
+                <div>
+                  <div className="iv-sum">
+                    <div className="iv-sum-row">
+                      <span>Items</span>
+                      <strong>{totalQty}</strong>
+                    </div>
+                  </div>
+                  <div className="iv-total">
+                    <span className="iv-label" style={{ color: "#111827" }}>Total</span>
+                    <span className="amt iv-money" data-testid="receipt-total">{formatLKR(sale.totalAmount)}</span>
+                  </div>
+                  <div className="iv-sum-row" style={{ marginTop: "6px", padding: "3px 12px" }}>
+                    <span>Paid ({sale.paymentMethod})</span>
+                    <strong className="iv-money">{formatLKR(cancelled ? 0 : sale.totalAmount)}</strong>
+                  </div>
+                  <div className="iv-balance">
+                    <span>Balance due</span>
+                    <span className="iv-money">{formatLKR(0)}</span>
+                  </div>
+                </div>
+              </div>
+              <p className="iv-terms">
+                <strong style={{ color: "#4b5563" }}>Terms &amp; conditions. </strong>
+                {org.invoiceTerms?.trim() || DEFAULT_INVOICE_TERMS}
+              </p>
+              <section className="iv-sign">
+                <div>
+                  <div className="line" />
+                  <div className="who">Customer signature</div>
+                  <div className="sub">{sale.customerName} · Date: ____ / ____ / ________</div>
+                </div>
+                <div>
+                  <div className="line" />
+                  <div className="who">Authorized signature</div>
+                  <div className="sub">{sale.soldByName} · {sale.branch.name}</div>
+                </div>
+              </section>
+              <p className="iv-muted" style={{ textAlign: "center", marginTop: "14px", fontSize: "12px" }}>Thank you for your business.</p>
+            </div>
+            <footer className="iv-footer">
+              <span>{sale.invoiceNumber}</span>
+              <span>Powered by Code GN</span>
+            </footer>
+          </>
+        )}
       </article>
     </main>
   )

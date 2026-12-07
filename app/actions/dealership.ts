@@ -241,6 +241,13 @@ export async function updateDealershipAppearance(input: {
   businessName: string
   phone?: string
   logoUrl?: string
+  /** Invoice legal details: left out = unchanged, empty = cleared. */
+  legalName?: string
+  brNumber?: string
+  vatNumber?: string
+  email?: string
+  website?: string
+  invoiceTerms?: string
 }) {
   try {
     const supabase = await createClient()
@@ -271,6 +278,12 @@ export async function updateDealershipAppearance(input: {
         businessName: input.businessName.trim(),
         phone: input.phone?.trim() || null,
         logoUrl: input.logoUrl?.trim() || null,
+        ...(input.legalName !== undefined ? { legalName: input.legalName.trim().slice(0, 150) || null } : {}),
+        ...(input.brNumber !== undefined ? { brNumber: input.brNumber.trim().slice(0, 50) || null } : {}),
+        ...(input.vatNumber !== undefined ? { vatNumber: input.vatNumber.trim().slice(0, 50) || null } : {}),
+        ...(input.email !== undefined ? { email: input.email.trim().slice(0, 150) || null } : {}),
+        ...(input.website !== undefined ? { website: input.website.trim().slice(0, 150) || null } : {}),
+        ...(input.invoiceTerms !== undefined ? { invoiceTerms: input.invoiceTerms.trim().slice(0, 2000) || null } : {}),
       },
     })
 

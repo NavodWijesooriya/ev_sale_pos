@@ -30,6 +30,12 @@ export default async function AppearancePage() {
       domain: true,
       phone: true,
       logoUrl: true,
+      legalName: true,
+      brNumber: true,
+      vatNumber: true,
+      email: true,
+      website: true,
+      invoiceTerms: true,
     },
   })
 
