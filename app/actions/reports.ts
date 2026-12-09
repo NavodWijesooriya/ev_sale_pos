@@ -248,10 +248,10 @@ export async function getAdvancedReportsData(): Promise<AdvancedReportsData> {
     // totalAmount is already net of discount and includes additional charges, so
     // they must not be applied again (that double-counted them), and the deducted
     // advance is real revenue that totalAmount no longer contains.
-    // RMV charge and third-party insurance are collected for others (RMV / the insurer), so they are not turnover.
+    // RMV charge and insurance (third-party or full premium) are collected for others (RMV / the insurer), so they are not turnover.
     // This is TURNOVER, not profit: bikes are sold at the supplier's price, so the dealership earns commission instead.
     const saleValue =
-      sale.totalAmount + (sale.advanceDeducted || 0) - (sale.rmvCharge || 0) - (sale.thirdPartyInsurance || 0)
+      sale.totalAmount + (sale.advanceDeducted || 0) - (sale.rmvCharge || 0) - (sale.thirdPartyInsurance || 0) - (sale.insurancePremium || 0)
 
     const commission =
       sale.commissionAmount && sale.commissionAmount > 0
@@ -1065,13 +1065,18 @@ export interface MonthlySalesReportData {
  * For finance sales that is the down payment; for cash sales the invoiced amount.
  */
 function cashCollectedOnSale(
-  sale: { totalAmount: number; downPayment: number | null; rmvCharge?: number | null; thirdPartyInsurance?: number | null },
+  sale: {
+    totalAmount: number
+    downPayment: number | null
+    advanceDeducted?: number | null
+    financeAmount?: number | null
+  },
   isFinance: boolean,
 ): number {
   const invoiced = Math.max(0, sale.totalAmount)
-  // The RMV charge and third-party insurance are always paid by the customer at the desk, even on finance sales.
-  const charges = (sale.rmvCharge || 0) + (sale.thirdPartyInsurance || 0)
-  return isFinance ? Math.min(invoiced, Math.max(0, sale.downPayment || 0) + charges) : invoiced
+  // Finance sale: the customer pays everything except the finance company's loan at the desk (down payment, extended
+  // warranty, RMV, insurance). totalAmount is net of the advance, which was collected earlier, so add it back.
+  return isFinance ? Math.min(invoiced, Math.max(0, invoiced + (sale.advanceDeducted || 0) - (sale.financeAmount || 0))) : invoiced
 }
 
 /** Additional down payments received from customers in a period (counted on the day they were paid, not on the sale date). */

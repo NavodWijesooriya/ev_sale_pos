@@ -2,7 +2,7 @@ import { z } from "zod"
 import { optionalTinSchema } from "@/lib/validations/tin"
 import { partLinesSchema } from "@/lib/parts-sale"
 
-export const salePaymentMethods = ["Cash", "Leasing", "Card", "Bank Transfer"] as const
+export const salePaymentMethods = ["Cash", "Card", "Bank Transfer", "Cheque"] as const
 
 export const salePaymentTypes = ["CASH", "FINANCE"] as const
 
@@ -16,7 +16,8 @@ export const extendedWarrantyPrice = 25_000
 export const commissionBasisOptions = ["FINANCE_AMOUNT", "VEHICLE_PRICE", "FIXED"] as const
 export type CommissionBasis = (typeof commissionBasisOptions)[number]
 
-export const insuranceTypeOptions = ["NONE", "FULL_DEALER", "CUSTOMER_OWN"] as const
+// CUSTOMER_OWN is a legacy value kept on old sales only; new sales choose None / Third-party / Full.
+export const insuranceTypeOptions = ["NONE", "THIRD_PARTY", "FULL_DEALER"] as const
 export type InsuranceTypeOption = (typeof insuranceTypeOptions)[number]
 
 /** Default dealer insurance commission (LKR) for Full Insurance on a cash sale; the owner can change it in settings. */
@@ -59,8 +60,8 @@ export const createNewSaleSchema = z.object({
   financeCommission: z.number().min(0).optional().nullable(),
   insuranceCommission: z.number().min(0).optional().nullable(),
   commissionRecipientId: z.string().trim().optional().or(z.literal("")),
-  // Ticked = add the owner-configured third-party insurance amount (the server decides the amount).
-  thirdPartyInsurance: z.boolean().optional(),
+  // Policy premium of a Full insurance, entered by staff and paid by the customer. Third-party uses the owner setting.
+  insurancePremium: z.number().min(0).optional().nullable(),
   // Optional customer TIN; when blank, the TIN of the advance being used (if any) is carried in.
   tinNumber: optionalTinSchema,
   // Spare parts & accessories sold on the same invoice (the server re-reads every item and price rule).

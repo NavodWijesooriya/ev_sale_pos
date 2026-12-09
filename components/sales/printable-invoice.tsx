@@ -22,6 +22,8 @@ export interface InvoiceSaleData {
   /** RMV charge and third-party insurance saved with the sale (0 on sales made before these charges existed). */
   rmvCharge?: number | null
   thirdPartyInsurance?: number | null
+  /** Full insurance policy premium paid by the customer (0 / missing on older sales). */
+  insurancePremium?: number | null
   tinNumber?: string | null
   /** Names of the free items given with the sale (saved as they were). */
   freeItems?: string[] | null
@@ -154,7 +156,8 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
   const vehicleTotalPrice = itemSubtotal + warrantyCharge + additionalCharges
   const rmvCharge = sale.rmvCharge ?? 0
   const thirdPartyInsurance = sale.thirdPartyInsurance ?? 0
-  const chargesTotal = rmvCharge + thirdPartyInsurance
+  const insurancePremium = sale.insurancePremium ?? 0
+  const chargesTotal = rmvCharge + thirdPartyInsurance + insurancePremium
   // Spare parts & accessories are sold on the same invoice but are never part of the bike price. A plain bike invoice
   // has none, and then every figure below is exactly as before.
   const partLines = sale.partLines ?? []
@@ -181,16 +184,20 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
       ? saleTotalWithParts
       : 0
   const paidAmount = isFinance ? downPaymentPaid : Math.min(saleTotalWithParts, recordedPaidAmount)
+  // Extended warranty is paid by the customer at the POS, never financed. Older finance sales were financed on
+  // bike + warranty (down + finance above the bike price): for those the warranty stays inside the finance split.
+  const warrantyPaidAtPos = isFinance && warrantyCharge > 0 && downPaymentPaid + financeAmount <= itemSubtotal + additionalCharges + 1
+  const warrantyNow = warrantyPaidAtPos ? warrantyCharge : 0
   const balanceDue = isFinance
-    ? Math.max(0, vehicleTotalPrice - downPaymentPaid - financeAmount)
+    ? Math.max(0, vehicleTotalPrice - warrantyNow - downPaymentPaid - financeAmount)
     : Math.max(0, saleTotalWithParts - paidAmount)
 
   const totalPayable = isFinance
     ? downPaymentPaid > 0
-      ? (advanceDeduction > 0 ? netDownPaymentCollected : downPaymentPaid) + chargesTotal + partsPaidByCustomer
+      ? (advanceDeduction > 0 ? netDownPaymentCollected : downPaymentPaid) + warrantyNow + chargesTotal + partsPaidByCustomer
       : sale.totalAmount + partsPaidByCustomer
     : saleTotalWithParts
-  const paidNow = isFinance ? downPaymentPaid + chargesTotal + partsPaidByCustomer : paidAmount
+  const paidNow = isFinance ? downPaymentPaid + warrantyNow + chargesTotal + partsPaidByCustomer : paidAmount
 
   const cancelled = sale.status === "CANCELLED"
   const isTaxInvoice = Boolean(org.vatNumber?.trim())
@@ -230,7 +237,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
     ["Branch", sale.branch.name],
   ]
   const first = sale.items[0]?.vehicle
-  const insuranceLabel = thirdPartyInsurance > 0 ? "Third-party" : null
+  const insuranceLabel = insurancePremium > 0 ? "Full insurance" : thirdPartyInsurance > 0 ? "Third-party" : null
 
   return (
     <main className="invoice-page iv-page">
@@ -537,6 +544,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                   {partsTotal > 0 && <TRow label="Parts & accessories" value={partsTotal} testId="invoice-parts-line-total" />}
                   {rmvCharge > 0 && <TRow label="RMV charges" value={rmvCharge} testId="invoice-rmv-charge" />}
                   {thirdPartyInsurance > 0 && <TRow label="Third-party insurance" value={thirdPartyInsurance} testId="invoice-third-party-insurance" />}
+                  {insurancePremium > 0 && <TRow label="Full insurance premium" value={insurancePremium} testId="invoice-insurance-premium" />}
                   {hasDeductions && <TRow label="Grand total" value={grandTotal} testId="invoice-grand-total" sub />}
                   {discount > 0 && <TRow label="Discount" value={discount} minus />}
                   {advanceDeduction > 0 && <TRow label="Advance deducted" value={advanceDeduction} minus />}
