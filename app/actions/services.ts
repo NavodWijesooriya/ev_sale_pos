@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/prisma"
 import { getAuthSession } from "@/lib/auth"
 import { hasPermission } from "@/lib/permissions"
+import { redactForUser } from "@/lib/redact"
 import { ServiceType, UserRole, VehicleStatus } from "@prisma/client"
 import type { Prisma } from "@prisma/client"
 import { activeSale } from "@/lib/sale-status"
@@ -169,7 +170,7 @@ export async function getServiceInitialData() {
     return {
       success: true,
       data: {
-        vehicles: soldVehicles,
+        vehicles: redactForUser(soldVehicles, user),
         branches,
         customers,
         spareParts,
@@ -201,7 +202,7 @@ export interface RegisterExternalVehicleInput {
  */
 export async function registerExternalVehicle(input: RegisterExternalVehicleInput) {
   try {
-    const { organizationId } = await requireServiceAccess()
+    const { organizationId, user } = await requireServiceAccess()
 
     if (!input.chassisNumber?.trim()) {
       return { success: false, error: "Chassis Number / VIN is required." }
@@ -239,7 +240,7 @@ export async function registerExternalVehicle(input: RegisterExternalVehicleInpu
       return {
         success: true,
         message: "Existing vehicle found and selected for service.",
-        data: existing,
+        data: redactForUser(existing, user),
       }
     }
 

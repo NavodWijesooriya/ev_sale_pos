@@ -24,6 +24,9 @@ export interface InvoiceSaleData {
   thirdPartyInsurance?: number | null
   /** Full insurance policy premium paid by the customer (0 / missing on older sales). */
   insurancePremium?: number | null
+  /** NONE / THIRD_PARTY / FULL_DEALER, or CUSTOMER_OWN when the customer arranged their own policy. */
+  insuranceType?: string | null
+  insurancePolicyNo?: string | null
   tinNumber?: string | null
   /** Names of the free items given with the sale (saved as they were). */
   freeItems?: string[] | null
@@ -237,7 +240,14 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
     ["Branch", sale.branch.name],
   ]
   const first = sale.items[0]?.vehicle
-  const insuranceLabel = insurancePremium > 0 ? "Full insurance" : thirdPartyInsurance > 0 ? "Third-party" : null
+  const insuranceLabel =
+    sale.insuranceType === "CUSTOMER_OWN"
+      ? `Customer's own${sale.insurancePolicyNo ? ` · Policy ${sale.insurancePolicyNo}` : ""}`
+      : insurancePremium > 0
+        ? "Full insurance"
+        : thirdPartyInsurance > 0
+          ? "Third-party"
+          : null
 
   return (
     <main className="invoice-page iv-page">

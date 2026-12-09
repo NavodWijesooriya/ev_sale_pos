@@ -16,7 +16,11 @@ export const extendedWarrantyPrice = 25_000
 export const commissionBasisOptions = ["FINANCE_AMOUNT", "VEHICLE_PRICE", "FIXED"] as const
 export type CommissionBasis = (typeof commissionBasisOptions)[number]
 
-// CUSTOMER_OWN is a legacy value kept on old sales only; new sales choose None / Third-party / Full.
+// Saved sale value CUSTOMER_OWN = the customer arranged their own policy (chosen with "Arranged by: Customer").
+// The form / input only ever sends NONE, THIRD_PARTY or FULL_DEALER (the cover) plus insuranceArrangedBy.
+export const insuranceArrangedByOptions = ["DEALER", "CUSTOMER"] as const
+export type InsuranceArrangedBy = (typeof insuranceArrangedByOptions)[number]
+
 export const insuranceTypeOptions = ["NONE", "THIRD_PARTY", "FULL_DEALER"] as const
 export type InsuranceTypeOption = (typeof insuranceTypeOptions)[number]
 
@@ -25,15 +29,15 @@ export const FULL_INSURANCE_COMMISSION = 2_000
 
 /**
  * Insurance commission rule (single source of truth for UI and server):
- * - only Full Insurance issued through the dealership earns commission
- * - finance sales earn none, customer's own insurance earns none
+ * - Full insurance arranged by the dealer earns the insurance company's fixed amount (default Rs. 2,000), on cash AND finance sales
+ * - third-party insurance and the customer's own insurance earn none
  */
 export function insuranceCommissionFor(
   insuranceType: InsuranceTypeOption,
-  isFinance: boolean,
+  arrangedBy: InsuranceArrangedBy,
   fullInsuranceAmount: number = FULL_INSURANCE_COMMISSION,
 ): number {
-  return insuranceType === "FULL_DEALER" && !isFinance ? fullInsuranceAmount : 0
+  return insuranceType === "FULL_DEALER" && arrangedBy === "DEALER" ? fullInsuranceAmount : 0
 }
 
 export const createNewSaleSchema = z.object({
@@ -53,6 +57,9 @@ export const createNewSaleSchema = z.object({
   commissionRate: z.number().min(0).optional().nullable(),
   commissionAmount: z.number().min(0).optional().nullable(),
   insuranceType: z.enum(insuranceTypeOptions),
+  // Who arranges the insurance. Customer = their own policy: no company, no commission, nothing charged at the POS.
+  insuranceArrangedBy: z.enum(insuranceArrangedByOptions).optional(),
+  insurancePolicyNo: z.string().trim().max(60, "The policy number is too long.").optional().or(z.literal("")),
   insuranceCompanyId: z.string().trim().optional().or(z.literal("")),
   // Optional office of the chosen finance / insurance company (checked against that company on the server).
   financeOfficeId: z.string().trim().optional().or(z.literal("")),

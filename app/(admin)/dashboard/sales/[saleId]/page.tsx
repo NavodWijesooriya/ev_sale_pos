@@ -1,3 +1,4 @@
+import { redactForUser } from "@/lib/redact"
 import { notFound, redirect } from "next/navigation"
 import { getAuthSession } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
@@ -32,7 +33,7 @@ export default async function SaleDetailPage({ params }: SalePageProps) {
     notFound()
   }
 
-  const sale = await prisma.sale.findFirst({
+  const saleRecord = await prisma.sale.findFirst({
     where: {
       id: saleId,
       organizationId: session.user.organizationId,
@@ -85,9 +86,12 @@ export default async function SaleDetailPage({ params }: SalePageProps) {
     },
   })
 
-  if (!sale) {
+  if (!saleRecord) {
     notFound()
   }
+
+  // Commission figures are owner-only: stripped here so they never reach the browser (props and page payload).
+  const sale = redactForUser(saleRecord, session.user)
 
   // Delivery / Delivery Order / RMV documents (null when this user may not see them, or the sale is outside their branch).
   const documents = await getSaleDocuments(saleId)

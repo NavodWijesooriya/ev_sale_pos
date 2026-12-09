@@ -725,6 +725,7 @@ model Sale {
   rmvCharge               Float                  @default(0)
   thirdPartyInsurance     Float                  @default(0)
   insurancePremium        Float                  @default(0) // Full insurance policy premium, paid by the customer
+  insurancePolicyNo       String? // Policy number, recorded when the customer arranged their own insurance
   tinNumber               String? // optional customer TIN, printed on the invoice
   advanceDeducted         Float                  @default(0) // Amount deducted from advance payment at checkout
   financeCommission       Float?
@@ -833,6 +834,8 @@ model InsuranceCompany {
   contactNo             String
   headOfficeAddress     String?
   defaultCommissionRate Float?
+  // Dealer commission (LKR) earned per FULL insurance policy arranged through the dealership with this company.
+  fullInsuranceCommission Float      @default(2000)
   createdAt             DateTime     @default(now())
   updatedAt             DateTime     @updatedAt
 

@@ -59,6 +59,7 @@ import {
   insuranceCommissionFor,
   type CommissionBasis,
   type InsuranceTypeOption,
+  type InsuranceArrangedBy,
   type CreateNewSaleInput,
 } from "@/lib/validations/new-sale"
 
@@ -120,6 +121,8 @@ export interface FinanceInsuranceOption {
   id: string
   name: string
   defaultCommissionRate: number | null
+  /** Insurance companies, owner only: Rs. commission per Full insurance policy. */
+  fullInsuranceCommission?: number | null
   /** Active offices of the company (for the Office dropdown). */
   offices?: Array<{ id: string; name: string }>
 }
@@ -133,8 +136,6 @@ interface NewSaleFormProps {
   staff?: StaffOption[]
   /** Owner/admin only. When false, every commission field is hidden and never sent. */
   canManageCommission?: boolean
-  /** Owner-configured fixed full-insurance commission (only sent to the owner). */
-  fullInsuranceCommission?: number
   /** Active free items the customer can be given (managed in Owner Settings). */
   freeItems?: Array<{ id: string; name: string }>
   /** Customer-paid charges added to this sale (RMV by payment type, optional third-party insurance). */
@@ -173,6 +174,8 @@ const defaultValues: CreateNewSaleInput = {
   insuranceCommission: null,
   commissionRecipientId: "",
   insurancePremium: null,
+  insuranceArrangedBy: "DEALER",
+  insurancePolicyNo: "",
   tinNumber: "",
 }
 
@@ -183,7 +186,6 @@ export function NewSaleForm({
   insuranceCompanies = [],
   staff = [],
   canManageCommission = false,
-  fullInsuranceCommission = FULL_INSURANCE_COMMISSION,
   freeItems = [],
   partItems = [],
   saleCharges = {
@@ -228,12 +230,18 @@ export function NewSaleForm({
   const financeCompanyId = useWatch({ control: form.control, name: "financeCompanyId" })
   const insuranceCompanyId = useWatch({ control: form.control, name: "insuranceCompanyId" })
   const insuranceType = (useWatch({ control: form.control, name: "insuranceType" }) ?? "NONE") as InsuranceTypeOption
-  const insuranceCommission = insuranceCommissionFor(insuranceType, paymentType === "FINANCE", fullInsuranceCommission)
 
   const selectedCustomer = customers.find((customer) => customer.id === customerId)
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === vehicleId)
   const selectedFinanceCompany = financeCompanies.find((c) => c.id === financeCompanyId)
   const selectedInsuranceCompany = insuranceCompanies.find((c) => c.id === insuranceCompanyId)
+  const insuranceArrangedBy = (useWatch({ control: form.control, name: "insuranceArrangedBy" }) ?? "DEALER") as InsuranceArrangedBy
+  // Owner only (the amount is not sent to anyone else): the selected company's Full insurance commission.
+  const insuranceCommission = insuranceCommissionFor(
+    insuranceType,
+    insuranceArrangedBy,
+    selectedInsuranceCompany?.fullInsuranceCommission ?? FULL_INSURANCE_COMMISSION,
+  )
 
   const subtotal = selectedVehicle?.salePrice ?? 0
   const warrantyCharge =
@@ -247,11 +255,13 @@ export function NewSaleForm({
   // collected on top of the bike price (the finance loan and the commission basis stay on the bike price).
   const rmvCharge = rmvChargeFor(saleCharges, paymentType === "FINANCE")
   const insuranceAmount =
-    insuranceType === "THIRD_PARTY"
-      ? saleCharges.thirdPartyInsurance
-      : insuranceType === "FULL_DEALER"
-        ? Math.max(0, insurancePremiumInput)
-        : 0
+    insuranceArrangedBy === "CUSTOMER"
+      ? 0
+      : insuranceType === "THIRD_PARTY"
+        ? saleCharges.thirdPartyInsurance
+        : insuranceType === "FULL_DEALER"
+          ? Math.max(0, insurancePremiumInput)
+          : 0
   const chargesTotal = rmvCharge + insuranceAmount
   const partsTotal = draftsTotal(partDrafts)
   const grandTotal = subtotal + warrantyCharge + chargesTotal + partsTotal
@@ -459,7 +469,12 @@ export function NewSaleForm({
       }
     }
 
-    if (values.insuranceType === "FULL_DEALER" && !((values.insurancePremium ?? 0) > 0)) {
+    const dealerInsurance = values.insuranceType !== "NONE" && (values.insuranceArrangedBy ?? "DEALER") === "DEALER"
+    if (dealerInsurance && !values.insuranceCompanyId) {
+      toast.error("Select the insurance company for the insurance arranged by the dealership.")
+      return
+    }
+    if (dealerInsurance && values.insuranceType === "FULL_DEALER" && !((values.insurancePremium ?? 0) > 0)) {
       toast.error("Enter the policy premium for the full insurance.")
       return
     }
@@ -473,8 +488,8 @@ export function NewSaleForm({
     try {
       // Staff never send commission data (the server also ignores it); the server
       // computes the insurance commission from insuranceType, so it is not sent.
-      const insuranceCompanyForSale = values.insuranceType === "FULL_DEALER" ? values.insuranceCompanyId : ""
-      const insurancePremiumForSale = values.insuranceType === "FULL_DEALER" ? values.insurancePremium ?? 0 : 0
+      const insuranceCompanyForSale = dealerInsurance ? values.insuranceCompanyId : ""
+      const insurancePremiumForSale = dealerInsurance && values.insuranceType === "FULL_DEALER" ? values.insurancePremium ?? 0 : 0
       const finalValues: CreateNewSaleInput = canManageCommission
         ? {
             ...values,
@@ -1383,7 +1398,7 @@ export function NewSaleForm({
             </CardContent>
           </Card>
 
-          {/* Insurance: one choice (None / Third-party / Full), always paid by the customer */}
+          {/* Insurance: one choice (None / Third-party / Full), then who arranges it. Dealer insurance is paid by the customer at the POS. */}
           <Card className="rounded-2xl border-border/70 shadow-sm">
             <CardHeader>
               <div className="flex items-center gap-3">
@@ -1421,10 +1436,12 @@ export function NewSaleForm({
                             data-testid={`insurance-type-${option.value}`}
                             onClick={() => {
                               field.onChange(option.value)
-                              if (option.value !== "FULL_DEALER") {
+                              if (option.value !== "FULL_DEALER") form.setValue("insurancePremium", null, { shouldDirty: true })
+                              if (option.value === "NONE") {
                                 form.setValue("insuranceCompanyId", "", { shouldDirty: true })
                                 form.setValue("insuranceOfficeId", "", { shouldDirty: true })
-                                form.setValue("insurancePremium", null, { shouldDirty: true })
+                                form.setValue("insuranceArrangedBy", "DEALER", { shouldDirty: true })
+                                form.setValue("insurancePolicyNo", "", { shouldDirty: true })
                               }
                             }}
                             className={`rounded-xl border px-3 py-2.5 text-left transition-all ${
@@ -1443,60 +1460,108 @@ export function NewSaleForm({
                 />
               </div>
 
-              {insuranceType === "FULL_DEALER" && (
+              {insuranceType !== "NONE" && (
+                <div className="space-y-2 sm:col-span-2">
+                  <Label id="sale-insurance-arranged-label" className="text-xs font-semibold">Arranged by</Label>
+                  <Controller
+                    name="insuranceArrangedBy"
+                    control={form.control}
+                    render={({ field }) => (
+                      <div role="radiogroup" aria-labelledby="sale-insurance-arranged-label" className="grid gap-2 sm:grid-cols-2">
+                        {(
+                          [
+                            { value: "DEALER", label: "Dealer", hint: "The dealership arranges the policy" },
+                            { value: "CUSTOMER", label: "Customer's own", hint: "Nothing is charged at the POS" },
+                          ] as const
+                        ).map((option) => {
+                          const selected = (field.value ?? "DEALER") === option.value
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              data-testid={`insurance-arranged-${option.value}`}
+                              onClick={() => {
+                                field.onChange(option.value)
+                                if (option.value === "CUSTOMER") {
+                                  form.setValue("insuranceCompanyId", "", { shouldDirty: true })
+                                  form.setValue("insuranceOfficeId", "", { shouldDirty: true })
+                                  form.setValue("insurancePremium", null, { shouldDirty: true })
+                                }
+                              }}
+                              className={`rounded-xl border px-3 py-2.5 text-left transition-all ${
+                                selected
+                                  ? "border-purple-600 bg-purple-500/[0.06] ring-1 ring-purple-500/30"
+                                  : "border-border/70 bg-card hover:bg-muted/40 text-muted-foreground"
+                              }`}
+                            >
+                              <span className="block text-sm font-semibold text-foreground">{option.label}</span>
+                              <span className="block text-xs text-muted-foreground">{option.hint}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  />
+                </div>
+              )}
+
+              {insuranceType !== "NONE" && insuranceArrangedBy === "DEALER" && (
                 <>
-                  {insuranceCompanies.length > 0 && (
+                  <div className="space-y-2">
+                    <Label htmlFor="sale-insurance-company" className="text-xs font-semibold">
+                      Insurance company <span className="text-destructive">*</span>
+                    </Label>
+                    <Controller
+                      name="insuranceCompanyId"
+                      control={form.control}
+                      render={({ field }) => (
+                        <Select
+                          value={field.value || "__none__"}
+                          onValueChange={(value) => {
+                            field.onChange(value === "__none__" ? "" : value)
+                            form.setValue("insuranceOfficeId", "", { shouldDirty: true })
+                          }}
+                        >
+                          <SelectTrigger id="sale-insurance-company" className="w-full bg-background">
+                            <SelectValue placeholder="Select company" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__none__">Select company</SelectItem>
+                            {insuranceCompanies.map((company) => (
+                              <SelectItem key={company.id} value={company.id}>
+                                {company.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    />
+                  </div>
+
+                  {insuranceType === "FULL_DEALER" && (
                     <div className="space-y-2">
-                      <Label htmlFor="sale-insurance-company" className="text-xs font-semibold">Insurance company</Label>
-                      <Controller
-                        name="insuranceCompanyId"
-                        control={form.control}
-                        render={({ field }) => (
-                          <Select
-                            value={field.value || "__none__"}
-                            onValueChange={(value) => {
-                              field.onChange(value === "__none__" ? "" : value)
-                              form.setValue("insuranceOfficeId", "", { shouldDirty: true })
-                            }}
-                          >
-                            <SelectTrigger id="sale-insurance-company" className="w-full bg-background">
-                              <SelectValue placeholder="Select company" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__none__">Not specified</SelectItem>
-                              {insuranceCompanies.map((company) => (
-                                <SelectItem key={company.id} value={company.id}>
-                                  {company.name}
-                                  {canManageCommission && company.defaultCommissionRate != null
-                                    ? ` (${company.defaultCommissionRate}%)`
-                                    : ""}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        )}
+                      <Label htmlFor="sale-insurance-premium" className="text-xs font-semibold">
+                        Policy premium (Rs.) <span className="text-destructive">*</span>
+                      </Label>
+                      <Input
+                        id="sale-insurance-premium"
+                        type="number"
+                        min={0}
+                        inputMode="decimal"
+                        placeholder="0"
+                        value={insurancePremiumRaw ?? ""}
+                        onChange={(event) =>
+                          form.setValue("insurancePremium", event.target.value === "" ? null : Number(event.target.value), {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          })
+                        }
+                        className="bg-background tabular-nums"
                       />
                     </div>
                   )}
-
-                  <div className="space-y-2">
-                    <Label htmlFor="sale-insurance-premium" className="text-xs font-semibold">Policy premium (Rs.)</Label>
-                    <Input
-                      id="sale-insurance-premium"
-                      type="number"
-                      min={0}
-                      inputMode="decimal"
-                      placeholder="0"
-                      value={insurancePremiumRaw ?? ""}
-                      onChange={(event) =>
-                        form.setValue("insurancePremium", event.target.value === "" ? null : Number(event.target.value), {
-                          shouldDirty: true,
-                          shouldValidate: true,
-                        })
-                      }
-                      className="bg-background tabular-nums"
-                    />
-                  </div>
 
                   {(selectedInsuranceCompany?.offices ?? []).length > 0 && (
                     <div className="space-y-2">
@@ -1525,13 +1590,29 @@ export function NewSaleForm({
                       />
                     </div>
                   )}
+
+                  {insuranceType === "THIRD_PARTY" && (
+                    <p className="text-xs text-muted-foreground sm:col-span-2">
+                      Fixed third-party cover: {formatLKR(saleCharges.thirdPartyInsurance)} (set by the owner in Sale Charges settings).
+                    </p>
+                  )}
                 </>
               )}
 
-              {insuranceType === "THIRD_PARTY" && (
-                <p className="text-xs text-muted-foreground sm:col-span-2">
-                  Fixed third-party cover: {formatLKR(saleCharges.thirdPartyInsurance)} (set by the owner in Sale Charges settings).
-                </p>
+              {insuranceType !== "NONE" && insuranceArrangedBy === "CUSTOMER" && (
+                <div className="space-y-2 sm:col-span-2 sm:max-w-sm">
+                  <Label htmlFor="sale-insurance-policy-no" className="text-xs font-semibold">Policy number (optional)</Label>
+                  <Input
+                    id="sale-insurance-policy-no"
+                    maxLength={60}
+                    placeholder="Customer's policy number"
+                    {...form.register("insurancePolicyNo")}
+                    className="bg-background"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    The customer arranges their own insurance. Nothing is charged at the POS.
+                  </p>
+                </div>
               )}
 
               {canManageCommission && (
@@ -1540,11 +1621,15 @@ export function NewSaleForm({
                     Insurance commission: {formatLKR(insuranceCommission)}
                   </p>
                   <p className="text-muted-foreground">
-                    {insuranceType === "FULL_DEALER" && paymentType === "FINANCE"
-                      ? "No insurance commission on finance sales."
-                      : insuranceType === "FULL_DEALER"
-                        ? `Fixed ${formatLKR(fullInsuranceCommission)} for full insurance issued through the dealership.`
-                        : "No commission without full insurance through the dealership."}
+                    {insuranceCommission > 0
+                      ? `${formatLKR(insuranceCommission)} for full insurance arranged by the dealership (cash or finance sale).`
+                      : insuranceType !== "NONE" && insuranceArrangedBy === "CUSTOMER"
+                        ? "No commission when the customer arranges their own insurance."
+                        : insuranceType === "THIRD_PARTY"
+                          ? "No commission on third-party insurance."
+                          : insuranceType === "FULL_DEALER"
+                            ? "Select the insurance company to see its full insurance commission."
+                            : "No commission without full insurance arranged by the dealership."}
                   </p>
                 </div>
               )}

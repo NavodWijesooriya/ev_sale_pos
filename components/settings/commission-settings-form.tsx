@@ -99,8 +99,9 @@ export function CommissionSettingsForm({ settings }: { settings: CommissionSetti
         <CardHeader>
           <CardTitle>Insurance commission</CardTitle>
           <CardDescription>
-            A fixed amount for Full Insurance issued through the dealership on a cash sale. Finance sales, the
-            customer&apos;s own insurance, and no insurance always earn Rs. 0.
+            Full insurance arranged by the dealership earns the amount set on each insurance company
+            (Finance &gt; Insurance Companies), on cash and finance sales. This figure is only the starting amount for
+            companies added later. Third-party, the customer&apos;s own insurance and no insurance earn Rs. 0.
           </CardDescription>
         </CardHeader>
         <CardContent className="max-w-xs space-y-2">

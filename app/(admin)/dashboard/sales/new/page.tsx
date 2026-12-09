@@ -13,7 +13,6 @@ import {
   NewSaleForm,
 } from "@/components/sales/new-sale-form"
 import { getAuthSession } from "@/lib/auth"
-import { loadFullInsuranceCommission } from "@/lib/commission-settings"
 import { loadSaleChargeSettings } from "@/lib/sale-charges"
 import { loadActiveFreeItems } from "@/lib/free-items"
 import { prisma } from "@/lib/prisma"
@@ -102,6 +101,8 @@ export default async function NewSalePage() {
     id: c.id,
     name: c.name,
     defaultCommissionRate: canManageCommission ? c.defaultCommissionRate : null,
+    // Owner only: the Full insurance commission of this company (never sent to anyone else).
+    fullInsuranceCommission: canManageCommission ? c.fullInsuranceCommission : null,
     offices: activeOffices(c.offices),
   }))
 
@@ -136,11 +137,6 @@ export default async function NewSalePage() {
         saleCharges={await loadSaleChargeSettings(prisma, session.user.organizationId)}
         freeItems={await loadActiveFreeItems(prisma, session.user.organizationId)}
         partItems={partItems}
-        fullInsuranceCommission={
-          canManageCommission
-            ? await loadFullInsuranceCommission(prisma, session.user.organizationId)
-            : undefined
-        }
       />
         }
         partsSale={

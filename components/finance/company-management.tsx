@@ -82,6 +82,8 @@ export interface ManagedCompany {
   contactNo: string
   headOfficeAddress: string | null
   defaultCommissionRate: number | null
+  /** Insurance companies only: Rs. per Full insurance policy. */
+  fullInsuranceCommission?: number
   officers: CompanyOfficer[]
   offices: CompanyOfficeItem[]
 }
@@ -96,6 +98,7 @@ interface CompanyFormState {
   contactNo: string
   headOfficeAddress: string
   defaultCommissionRate: string
+  fullInsuranceCommission: string
 }
 
 const emptyCompanyForm: CompanyFormState = {
@@ -103,6 +106,7 @@ const emptyCompanyForm: CompanyFormState = {
   contactNo: "",
   headOfficeAddress: "",
   defaultCommissionRate: "",
+  fullInsuranceCommission: "2000",
 }
 
 export function CompanyManagement({ kind, initialCompanies }: CompanyManagementProps) {
@@ -153,6 +157,7 @@ export function CompanyManagement({ kind, initialCompanies }: CompanyManagementP
       contactNo: company.contactNo,
       headOfficeAddress: company.headOfficeAddress ?? "",
       defaultCommissionRate: company.defaultCommissionRate?.toString() ?? "",
+      fullInsuranceCommission: String(company.fullInsuranceCommission ?? 2000),
     })
     setDialogOpen(true)
   }
@@ -162,7 +167,12 @@ export function CompanyManagement({ kind, initialCompanies }: CompanyManagementP
     const parsedRate = formValues.defaultCommissionRate.trim()
       ? Number(formValues.defaultCommissionRate)
       : null
-    if (parsedRate !== null && (!Number.isFinite(parsedRate) || parsedRate < 0 || parsedRate > 100)) {
+    const parsedFullCommission = Number(formValues.fullInsuranceCommission)
+    if (!isFinance && (formValues.fullInsuranceCommission.trim() === "" || !Number.isFinite(parsedFullCommission) || parsedFullCommission < 0)) {
+      toast.error("Full insurance commission must be zero or more.")
+      return
+    }
+    if (isFinance && parsedRate !== null && (!Number.isFinite(parsedRate) || parsedRate < 0 || parsedRate > 100)) {
       toast.error("Default commission rate must be between 0 and 100.")
       return
     }
@@ -173,7 +183,9 @@ export function CompanyManagement({ kind, initialCompanies }: CompanyManagementP
         name: formValues.name,
         contactNo: formValues.contactNo,
         headOfficeAddress: formValues.headOfficeAddress,
-        defaultCommissionRate: parsedRate,
+        // Insurance companies are paid a fixed amount per Full policy, not a % rate: keep any old rate as it was.
+        defaultCommissionRate: isFinance ? parsedRate : (editingCompany?.defaultCommissionRate ?? null),
+        ...(isFinance ? {} : { fullInsuranceCommission: parsedFullCommission }),
       }
       const result = isFinance
         ? editingCompany
@@ -429,7 +441,7 @@ export function CompanyManagement({ kind, initialCompanies }: CompanyManagementP
                     <TableHead />
                     <TableHead>Company</TableHead>
                     <TableHead>Contact</TableHead>
-                    <TableHead>Default Commission</TableHead>
+                    <TableHead>{isFinance ? "Default Commission" : "Full Insurance Commission"}</TableHead>
                     <TableHead>Officers</TableHead>
                     <TableHead>Offices</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -452,7 +464,9 @@ export function CompanyManagement({ kind, initialCompanies }: CompanyManagementP
                           </TableCell>
                           <TableCell className="whitespace-normal break-words">{company.contactNo}</TableCell>
                           <TableCell>
-                            {company.defaultCommissionRate == null ? (
+                            {!isFinance ? (
+                              `Rs. ${(company.fullInsuranceCommission ?? 2000).toLocaleString("en-LK")}`
+                            ) : company.defaultCommissionRate == null ? (
                               <span className="text-muted-foreground">Not set</span>
                             ) : (
                               `${company.defaultCommissionRate}%`
@@ -496,8 +510,8 @@ export function CompanyManagement({ kind, initialCompanies }: CompanyManagementP
                         <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
                           <dt className="text-muted-foreground">Contact</dt>
                           <dd className="break-words">{company.contactNo}</dd>
-                          <dt className="text-muted-foreground">Default commission</dt>
-                          <dd>{company.defaultCommissionRate == null ? "Not set" : `${company.defaultCommissionRate}%`}</dd>
+                          <dt className="text-muted-foreground">{isFinance ? "Default commission" : "Full insurance commission"}</dt>
+                          <dd>{!isFinance ? `Rs. ${(company.fullInsuranceCommission ?? 2000).toLocaleString("en-LK")}` : company.defaultCommissionRate == null ? "Not set" : `${company.defaultCommissionRate}%`}</dd>
                           <dt className="text-muted-foreground">Officers</dt>
                           <dd>{company.officers.length}</dd>
                           <dt className="text-muted-foreground">Offices</dt>
@@ -560,6 +574,24 @@ export function CompanyManagement({ kind, initialCompanies }: CompanyManagementP
                 maxLength={300}
               />
             </div>
+            {!isFinance ? (
+              <div className="space-y-2">
+                <Label htmlFor="insurance-company-full-commission">Full insurance commission (Rs. per policy)</Label>
+                <Input
+                  id="insurance-company-full-commission"
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={formValues.fullInsuranceCommission}
+                  onChange={(event) =>
+                    setFormValues((current) => ({ ...current, fullInsuranceCommission: event.target.value }))
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Earned by the dealership on every Full insurance policy it arranges with this company, for cash and finance sales. Third-party insurance never earns commission.
+                </p>
+              </div>
+            ) : (
             <div className="space-y-2">
               <Label htmlFor={`${companyType}-company-rate`}>Default commission rate (%)</Label>
               <Input
@@ -575,6 +607,7 @@ export function CompanyManagement({ kind, initialCompanies }: CompanyManagementP
                 placeholder="Optional"
               />
             </div>
+            )}
             {editingCompany ? (
               <p className="flex items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3 text-sm">
                 <span>
