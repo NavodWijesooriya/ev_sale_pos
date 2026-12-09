@@ -10,7 +10,7 @@ export const instant = false
 
 export const metadata = {
   title: "Sale Charges | Ev Sale Pos",
-  description: "Configure the RMV charge and third-party insurance added to new sales",
+  description: "Configure the RMV charge added to new sales",
 }
 
 export default async function SaleChargesPage() {

@@ -1,0 +1,5 @@
+-- AlterEnum
+ALTER TYPE "InsuranceType" ADD VALUE IF NOT EXISTS 'THIRD_PARTY';
+
+-- AlterTable
+ALTER TABLE "Sale" ADD COLUMN     "insurancePremium" DOUBLE PRECISION NOT NULL DEFAULT 0;

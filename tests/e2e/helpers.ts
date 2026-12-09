@@ -20,12 +20,12 @@ export interface SaleOptions {
   customerName: string
   chassis: string
   paymentType: "CASH" | "FINANCE"
-  insurance?: "FULL_DEALER" | "CUSTOMER_OWN" | "NONE"
+  insurance?: "FULL_DEALER" | "THIRD_PARTY" | "NONE"
   insuranceCompany?: string
   financeCompany?: string
   /** Finance sales: loan amount (down payment = price - loan). */
   financeAmount?: number
-  /** Tick the "Third-party insurance" box. */
+  /** Choose "Third-party" in the Insurance card. */
   thirdPartyInsurance?: boolean
   /** Optional TIN number typed on the sale form. */
   tinNumber?: string
@@ -57,15 +57,12 @@ export async function fillSaleForm(page: Page, o: SaleOptions) {
     }
   }
 
-  if (o.thirdPartyInsurance) await page.getByText(/Add third-party insurance/).click()
+  if (o.thirdPartyInsurance) await page.getByTestId("insurance-type-THIRD_PARTY").click()
   if (o.tinNumber) await page.locator("#sale-tin-number").fill(o.tinNumber)
 
   if (o.insurance) {
-    await chooseOption(page, page.locator("#sale-insurance-type"), {
-      NONE: /No insurance/,
-      FULL_DEALER: /Full insurance/,
-      CUSTOMER_OWN: /own insurance/,
-    }[o.insurance])
+    await page.getByTestId(`insurance-type-${o.insurance}`).click()
+    if (o.insurance === "FULL_DEALER") await page.locator("#sale-insurance-premium").fill("30000")
     if (o.insurance === "FULL_DEALER" && o.insuranceCompany) {
       await chooseOption(page, page.locator("#sale-insurance-company"), new RegExp(o.insuranceCompany))
     }

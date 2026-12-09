@@ -100,7 +100,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         title: "Sale Charges",
         href: "/dashboard/settings/sale-charges",
         icon: ReceiptText,
-        description: "The RMV charge and third-party insurance added to new sales.",
+        description: "The RMV charge added to new sales.",
         canAccess: ownerOnly,
       },
       {

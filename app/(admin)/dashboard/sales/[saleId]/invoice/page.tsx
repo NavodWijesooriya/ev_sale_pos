@@ -1,3 +1,4 @@
+import { redactForUser } from "@/lib/redact"
 import { connection } from "next/server"
 import { notFound, redirect } from "next/navigation"
 import { getAuthSession } from "@/lib/auth"
@@ -33,7 +34,7 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
   }
 
   // Fetch full sale record strictly scoped to current tenant
-  const sale = await prisma.sale.findFirst({
+  const saleRecord = await prisma.sale.findFirst({
     where: {
       id: saleId,
       organizationId: session.user.organizationId,
@@ -111,6 +112,7 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
         },
       },
       financeDetail: true,
+      insuranceCompany: { select: { name: true } },
       partLines: { orderBy: { createdAt: "asc" } },
       financeCompany: {
         select: {
@@ -127,9 +129,12 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
   })
 
   // If sale does not exist or does not belong to this organization
-  if (!sale) {
+  if (!saleRecord) {
     notFound()
   }
+
+  // Commission figures are owner-only: stripped here so they never reach the browser (props and page payload).
+  const sale = redactForUser(saleRecord, session.user)
 
   const { partLines, organization, payments, ...rest } = sale
   return (

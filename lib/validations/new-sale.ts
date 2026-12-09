@@ -2,7 +2,7 @@ import { z } from "zod"
 import { optionalTinSchema } from "@/lib/validations/tin"
 import { partLinesSchema } from "@/lib/parts-sale"
 
-export const salePaymentMethods = ["Cash", "Leasing", "Card", "Bank Transfer"] as const
+export const salePaymentMethods = ["Cash", "Card", "Bank Transfer", "Cheque"] as const
 
 export const salePaymentTypes = ["CASH", "FINANCE"] as const
 
@@ -16,7 +16,12 @@ export const extendedWarrantyPrice = 25_000
 export const commissionBasisOptions = ["FINANCE_AMOUNT", "VEHICLE_PRICE", "FIXED"] as const
 export type CommissionBasis = (typeof commissionBasisOptions)[number]
 
-export const insuranceTypeOptions = ["NONE", "FULL_DEALER", "CUSTOMER_OWN"] as const
+// Saved sale value CUSTOMER_OWN = the customer arranged their own policy (chosen with "Arranged by: Customer").
+// The form / input only ever sends NONE, THIRD_PARTY or FULL_DEALER (the cover) plus insuranceArrangedBy.
+export const insuranceArrangedByOptions = ["DEALER", "CUSTOMER"] as const
+export type InsuranceArrangedBy = (typeof insuranceArrangedByOptions)[number]
+
+export const insuranceTypeOptions = ["NONE", "THIRD_PARTY", "FULL_DEALER"] as const
 export type InsuranceTypeOption = (typeof insuranceTypeOptions)[number]
 
 /** Default dealer insurance commission (LKR) for Full Insurance on a cash sale; the owner can change it in settings. */
@@ -24,15 +29,15 @@ export const FULL_INSURANCE_COMMISSION = 2_000
 
 /**
  * Insurance commission rule (single source of truth for UI and server):
- * - only Full Insurance issued through the dealership earns commission
- * - finance sales earn none, customer's own insurance earns none
+ * - Full insurance arranged by the dealer earns the insurance company's fixed amount (default Rs. 2,000), on cash AND finance sales
+ * - third-party insurance and the customer's own insurance earn none
  */
 export function insuranceCommissionFor(
   insuranceType: InsuranceTypeOption,
-  isFinance: boolean,
+  arrangedBy: InsuranceArrangedBy,
   fullInsuranceAmount: number = FULL_INSURANCE_COMMISSION,
 ): number {
-  return insuranceType === "FULL_DEALER" && !isFinance ? fullInsuranceAmount : 0
+  return insuranceType === "FULL_DEALER" && arrangedBy === "DEALER" ? fullInsuranceAmount : 0
 }
 
 export const createNewSaleSchema = z.object({
@@ -52,6 +57,9 @@ export const createNewSaleSchema = z.object({
   commissionRate: z.number().min(0).optional().nullable(),
   commissionAmount: z.number().min(0).optional().nullable(),
   insuranceType: z.enum(insuranceTypeOptions),
+  // Who arranges the insurance. Customer = their own policy: no company, no commission, nothing charged at the POS.
+  insuranceArrangedBy: z.enum(insuranceArrangedByOptions).optional(),
+  insurancePolicyNo: z.string().trim().max(60, "The policy number is too long.").optional().or(z.literal("")),
   insuranceCompanyId: z.string().trim().optional().or(z.literal("")),
   // Optional office of the chosen finance / insurance company (checked against that company on the server).
   financeOfficeId: z.string().trim().optional().or(z.literal("")),
@@ -59,8 +67,8 @@ export const createNewSaleSchema = z.object({
   financeCommission: z.number().min(0).optional().nullable(),
   insuranceCommission: z.number().min(0).optional().nullable(),
   commissionRecipientId: z.string().trim().optional().or(z.literal("")),
-  // Ticked = add the owner-configured third-party insurance amount (the server decides the amount).
-  thirdPartyInsurance: z.boolean().optional(),
+  // Policy premium of a Full insurance, entered by staff and paid by the customer. Third-party uses the owner setting.
+  insurancePremium: z.number().min(0).optional().nullable(),
   // Optional customer TIN; when blank, the TIN of the advance being used (if any) is carried in.
   tinNumber: optionalTinSchema,
   // Spare parts & accessories sold on the same invoice (the server re-reads every item and price rule).
@@ -69,15 +77,13 @@ export const createNewSaleSchema = z.object({
 
 export type CreateNewSaleInput = z.infer<typeof createNewSaleSchema>
 
-/** Defaults for the customer-paid sale charges; the owner can change them under Settings > Sale Charges. */
+/** Defaults for the customer-paid sale charges (insurance is paid straight to the insurer, so it is not a sale charge); the owner can change them under Settings > Sale Charges. */
 export const DEFAULT_RMV_CHARGE_FINANCE = 14_300
 export const DEFAULT_RMV_CHARGE_CASH = 10_300
-export const DEFAULT_THIRD_PARTY_INSURANCE = 1_200
 
 export interface SaleChargeSettings {
   rmvChargeFinance: number
   rmvChargeCash: number
-  thirdPartyInsurance: number
 }
 
 /** RMV charge for a payment type. Finance sales and cash sales have different amounts. */

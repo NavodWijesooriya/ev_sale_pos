@@ -12,6 +12,10 @@ export const COMMISSION_FIELDS = [
   "insuranceCommission",
   "dealerCommission",
   "commissionRecipientId",
+  "financeCommissionManual",
+  "commissionRecipient",
+  "staffCommission",
+  "commissionSettlements",
 ] as const
 
 type Primitive = string | number | boolean | null | undefined | Date

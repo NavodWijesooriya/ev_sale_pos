@@ -5,6 +5,7 @@ import { normalizeTin, optionalTinSchema } from "@/lib/validations/tin"
 import { prisma } from "@/lib/prisma"
 import { getAuthSession } from "@/lib/auth"
 import { branchFilter, hasAnyPermission, type Permission } from "@/lib/permissions"
+import { redactForUser } from "@/lib/redact"
 import { effectiveDoStage, rmvStatusKey, rmvWaitingHandover, type DoStage, type RmvStatusKey } from "@/lib/documents"
 import { CustomerCategory, CustomerType } from "@prisma/client"
 import { findNicConflict, isNicUniqueViolation, nicConflictMessage, NIC_RACE_MESSAGE, normalizeNic } from "@/lib/nic"
@@ -405,7 +406,7 @@ export async function updateCustomer(customerId: string, formData: FormData) {
  */
 export async function getCustomerProfile(customerId: string) {
   try {
-    const { organizationId } = await requireAuthOrg()
+    const { organizationId, user } = await requireAuthOrg()
 
     const customer = await prisma.customer.findFirst({
       where: {
@@ -476,10 +477,11 @@ export async function getCustomerProfile(customerId: string) {
 
     return {
       success: true,
-      data: {
+      // Commission figures on the customer's sales are owner-only: stripped here, before the data reaches the browser.
+      data: redactForUser({
         ...customer,
         totalSpent,
-      },
+      }, user),
     }
   } catch (error) {
     console.error("getCustomerProfile error:", error)

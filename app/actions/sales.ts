@@ -15,7 +15,6 @@ import {
 import { generateNextCustomerCrn } from "@/lib/customer-crn"
 import { recordAudit } from "@/lib/audit"
 import { applyDmtPatch, dmtRevalidationPaths } from "@/lib/dmt-server"
-import { loadFullInsuranceCommission } from "@/lib/commission-settings"
 import { initialFinanceTracking } from "@/lib/finance-receivables"
 import { loadSaleChargeSettings } from "@/lib/sale-charges"
 import { loadActiveFreeItems } from "@/lib/free-items"
@@ -33,6 +32,7 @@ import {
   createNewSaleSchema,
   extendedWarrantyPrice,
   insuranceCommissionFor,
+  FULL_INSURANCE_COMMISSION,
   rmvChargeFor,
   saleWarrantyOptions,
   type CreateNewSaleInput,
@@ -142,7 +142,7 @@ export async function createNewSale(
     // used to push the whole checkout past the interactive-transaction timeout). The vehicle and advance
     // guards below are compare-and-set updates inside the transaction, so a stale read here can never
     // sell a bike twice or use an advance twice.
-    const [customer, vehicle, financeCompany, insuranceCompany, pendingAdvance, fullInsuranceAmount, chargeSettings, activeFreeItems, financeOffice, insuranceOffice] = await Promise.all([
+    const [customer, vehicle, financeCompany, insuranceCompany, pendingAdvance, chargeSettings, activeFreeItems, financeOffice, insuranceOffice] = await Promise.all([
       prisma.customer.findFirst({
         where: { id: data.customerId, organizationId },
         select: { id: true },
@@ -166,7 +166,7 @@ export async function createNewSale(
       insuranceCompanyId
         ? prisma.insuranceCompany.findFirst({
             where: { id: insuranceCompanyId, organizationId },
-            select: { id: true },
+            select: { id: true, fullInsuranceCommission: true },
           })
         : Promise.resolve(null),
       advancePaymentId
@@ -180,7 +180,6 @@ export async function createNewSale(
             select: { id: true, amount: true, tinNumber: true, vehicleId: true },
           })
         : Promise.resolve(null),
-      commissionsAllowed ? loadFullInsuranceCommission(prisma, organizationId) : Promise.resolve(0),
       loadSaleChargeSettings(prisma, organizationId),
       loadActiveFreeItems(prisma, organizationId),
       // The office must be an active office of the company that was chosen.
@@ -263,42 +262,55 @@ export async function createNewSale(
       // on the sale, so a later settings change does not touch this sale. They are not part of the commission basis
       // or of the finance amount: the finance loan (and the receivable) cover the bike price only.
       const rmvCharge = rmvChargeFor(chargeSettings, isFinance)
-      const thirdPartyInsurance = data.thirdPartyInsurance ? chargeSettings.thirdPartyInsurance : 0
+      // The customer's own policy (arranged by the customer) is only recorded: no company, no charge, no commission.
+      const customerOwnInsurance = data.insuranceType !== "NONE" && data.insuranceArrangedBy === "CUSTOMER"
+      const dealerInsurance = data.insuranceType !== "NONE" && !customerOwnInsurance
+      if (dealerInsurance && !insuranceCompany) {
+        throw new Error("Select the insurance company for the insurance arranged by the dealership.")
+      }
+      // The customer pays EVERY insurance premium (third-party or full) directly to the insurance company, so no insurance
+      // amount is ever added to this sale: the premium typed here is saved as information only.
+      const insurancePremiumInfo = dealerInsurance && (data.insurancePremium ?? 0) > 0 ? data.insurancePremium! : null
       const financeAmt = isFinance ? (data.financeAmount ?? 0) : 0
-      // The finance amount covers the bike only (bike price + extended warranty). A larger figure would be pushing
-      // parts, RMV / insurance charges or other customer-paid items onto the finance company, so it is rejected.
-      if (financeAmt > subtotal + warrantyCharge + 0.5) {
-        throw new Error("The finance amount cannot be more than the bike amount. Parts, accessories and other charges are paid by the customer.")
+      // The finance amount covers the bike price only. The extended warranty, RMV, insurance, parts and any other
+      // customer-paid item are paid by the customer at the POS, so a larger figure is rejected.
+      if (financeAmt > subtotal + 0.5) {
+        throw new Error("The finance amount cannot be more than the bike price. The extended warranty, parts, RMV and other charges are paid by the customer.")
       }
       const downPmt = isFinance ? (data.downPayment ?? 0) : 0
-      const financeCommissionApplies = isFinance && commissionsAllowed
-      const commBasis = financeCommissionApplies ? (data.commissionBasis ?? "FINANCE_AMOUNT") : "FINANCE_AMOUNT"
+      // Commission is worked out and saved on EVERY finance sale, whoever creates it. Only the owner can change the
+      // basis, rate, amount or recipient (a non-owner's values are ignored and the company's default rate is used).
+      const financeCommissionApplies = isFinance
+      const commBasis = financeCommissionApplies && commissionsAllowed ? (data.commissionBasis ?? "FINANCE_AMOUNT") : "FINANCE_AMOUNT"
       // Finance commission is auto-calculated from the owner's configured rate for the
       // finance company; an owner may still override the amount in the form.
       const configuredRate = financeCompany?.defaultCommissionRate ?? 0
-      const commRate = financeCommissionApplies ? (data.commissionRate ?? configuredRate) : 0
+      const commRate = financeCommissionApplies ? (commissionsAllowed ? (data.commissionRate ?? configuredRate) : configuredRate) : 0
       const autoFinanceCommission = Math.round((financeAmt * configuredRate) / 100)
       const finalCommissionAmt = financeCommissionApplies
-        ? (data.commissionAmount ?? data.financeCommission ?? autoFinanceCommission)
+        ? (commissionsAllowed ? (data.commissionAmount ?? data.financeCommission ?? autoFinanceCommission) : autoFinanceCommission)
         : 0
       // Was the finance commission typed in by hand? Decided here from the basis and rate (never trusted from the client):
       // an amount that differs from what the basis gives is a manual override. It is then never recalculated automatically
       // (e.g. when a Delivery Order changes the finance amount), see lib/do-commission.ts.
-      const commissionAmountGiven = data.commissionAmount != null || data.financeCommission != null
+      const commissionAmountGiven = commissionsAllowed && (data.commissionAmount != null || data.financeCommission != null)
       const commissionFromBasis =
         commBasis === "VEHICLE_PRICE"
-          ? Math.round(((subtotal + warrantyCharge) * commRate) / 100)
+          ? Math.round((subtotal * commRate) / 100)
           : commBasis === "FIXED"
             ? Math.round(commRate)
             : Math.round((financeAmt * commRate) / 100)
       const financeCommissionManual = financeCommissionApplies && commissionAmountGiven && Math.abs(finalCommissionAmt - commissionFromBasis) > 0.5
-      // Insurance commission is computed here, never taken from the client:
-      // Rs. 2,000 for Full Insurance on a cash sale, otherwise 0.
-      const insuranceType = data.insuranceType
-      const insuranceCommissionAmt = commissionsAllowed
-        ? insuranceCommissionFor(insuranceType, isFinance, fullInsuranceAmount)
-        : 0
-      const effectiveInsuranceCompanyId = insuranceType === "FULL_DEALER" ? insuranceCompanyId : null
+      // Insurance commission is computed here, never taken from the client, and saved for every sale: the insurance
+      // company's fixed amount (default Rs. 2,000) for Full insurance arranged by the dealer, cash or finance.
+      // Third-party and the customer's own insurance earn none.
+      const insuranceType = customerOwnInsurance ? "CUSTOMER_OWN" : data.insuranceType
+      const insuranceCommissionAmt = insuranceCommissionFor(
+        data.insuranceType,
+        customerOwnInsurance ? "CUSTOMER" : "DEALER",
+        insuranceCompany?.fullInsuranceCommission ?? FULL_INSURANCE_COMMISSION,
+      )
+      const effectiveInsuranceCompanyId = dealerInsurance ? insuranceCompanyId : null
 
       const sale = await tx.sale.create({
         data: {
@@ -308,12 +320,12 @@ export async function createNewSale(
           userId,
           vehicleId: vehicle.id,
           invoiceNumber,
-          totalAmount: Math.max(0, subtotal + warrantyCharge + rmvCharge + thirdPartyInsurance - advanceAmount),
+          totalAmount: Math.max(0, subtotal + warrantyCharge + rmvCharge - advanceAmount),
           rmvCharge,
-          thirdPartyInsurance,
+          insurancePremiumInfo,
           // The TIN typed on the sale wins; otherwise the one captured with the advance being used.
           tinNumber: normalizeTin(data.tinNumber) ?? normalizeTin(pendingAdvance?.tinNumber),
-          paymentMethod: isFinance ? (data.paymentMethod === "Cash" ? "Leasing" : data.paymentMethod) : data.paymentMethod,
+          paymentMethod: data.paymentMethod,
           paymentType: isFinance ? "FINANCE" : "CASH",
           financeAmount: financeAmt,
           partsTotal: partsPlan.total,
@@ -331,6 +343,7 @@ export async function createNewSale(
           financeCompanyId: isFinance ? financeCompanyId : null,
           insuranceCompanyId: effectiveInsuranceCompanyId,
           insuranceType,
+          insurancePolicyNo: data.insuranceType !== "NONE" ? data.insurancePolicyNo?.trim() || null : null,
           // Office names are kept on the sale as they were.
           financeOfficeId: isFinance && financeOffice ? financeOffice.id : null,
           financeOfficeName: isFinance && financeOffice ? financeOffice.name : null,
@@ -382,7 +395,7 @@ export async function createNewSale(
         entityType: "Sale",
         entityId: sale.id,
         branchId: vehicle.branchId,
-        description: `Invoice ${sale.invoiceNumber}: ${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName} (${vehicle.chassisNumber}), ${isFinance ? "finance" : "cash"} sale (RMV ${rmvCharge}, third-party insurance ${thirdPartyInsurance})${partsPlan.lines.length > 0 ? `; parts & accessories ${partsPlan.lines.map((l) => `${l.quantity} x ${l.sku}`).join(", ")} (Rs. ${partsPlan.total})` : ""}`,
+        description: `Invoice ${sale.invoiceNumber}: ${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName} (${vehicle.chassisNumber}), ${isFinance ? "finance" : "cash"} sale (RMV ${rmvCharge}, extended warranty ${warrantyCharge}, insurance ${insuranceType})${partsPlan.lines.length > 0 ? `; parts & accessories ${partsPlan.lines.map((l) => `${l.quantity} x ${l.sku}`).join(", ")} (Rs. ${partsPlan.total})` : ""}`,
       })
 
       // What the seller earns on this sale (staff commission), frozen with the rates in force today.

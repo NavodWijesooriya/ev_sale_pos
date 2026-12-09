@@ -40,6 +40,14 @@ function companyFields(input: CompanyInput) {
   return { name, contactNo, defaultCommissionRate: rate ?? null, headOfficeAddress: headOfficeAddress || null }
 }
 
+/** Insurance companies: the Full insurance commission, when one was sent (left unchanged otherwise). */
+function fullInsuranceCommissionField(input: CompanyInput) {
+  const amount = input.fullInsuranceCommission
+  if (amount == null) return {}
+  if (!Number.isFinite(amount) || amount < 0) throw new Error("The full insurance commission must be zero or more.")
+  return { fullInsuranceCommission: amount }
+}
+
 function officerFields(input: OfficerInput) {
   const name = input.name?.trim()
   const contactNo = input.contactNo?.trim()
@@ -65,6 +73,8 @@ export interface CompanyInput {
   name: string
   contactNo: string
   defaultCommissionRate?: number | null
+  /** Insurance companies only: dealer commission (LKR) per Full insurance policy. */
+  fullInsuranceCommission?: number | null
   /** Optional head office address, shown under the company name in the list. */
   headOfficeAddress?: string | null
   /** Offices added together with a NEW company (the edit form manages offices separately). */
@@ -216,7 +226,7 @@ export async function deleteFinanceOfficer(id: string) {
 export async function createInsuranceCompany(input: CompanyInput) {
   try {
     const { organizationId } = await requireFinanceAdmin()
-    const fields = companyFields(input)
+    const fields = { ...companyFields(input), ...fullInsuranceCommissionField(input) }
     const duplicate = await prisma.insuranceCompany.findFirst({
       where: { organizationId, name: { equals: fields.name, mode: "insensitive" } },
       select: { id: true },
@@ -238,7 +248,7 @@ export async function createInsuranceCompany(input: CompanyInput) {
 export async function updateInsuranceCompany(input: CompanyInput & { id: string }) {
   try {
     const { organizationId } = await requireFinanceAdmin()
-    const fields = companyFields(input)
+    const fields = { ...companyFields(input), ...fullInsuranceCommissionField(input) }
     const current = await prisma.insuranceCompany.findFirst({
       where: { id: input.id, organizationId },
       select: { id: true },

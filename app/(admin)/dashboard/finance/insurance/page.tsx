@@ -29,6 +29,7 @@ export default async function InsuranceCompaniesPage() {
         contactNo: company.contactNo,
         headOfficeAddress: company.headOfficeAddress,
         defaultCommissionRate: company.defaultCommissionRate,
+        fullInsuranceCommission: company.fullInsuranceCommission,
         officers: company.officers.map(({ id, name, contactNo }) => ({ id, name, contactNo })),
         offices: company.offices.map(({ id, name, address, phone, isActive }) => ({ id, name, address, phone, isActive })),
       }))}
