@@ -85,7 +85,7 @@ export function PrintableMonthlyReport({ data }: PrintableMonthlyReportProps) {
             </span>
           </div>
           <div className="border border-slate-300 p-2.5 rounded bg-slate-50">
-            <span className="text-[10px] uppercase font-semibold text-slate-600 block">Pending DMT Files</span>
+            <span className="text-[10px] uppercase font-semibold text-slate-600 block">Pending RMV Files</span>
             <span className="text-base font-extrabold text-slate-900 font-mono">
               {data.pendingDMT.summary.totalPending} files
             </span>
@@ -174,10 +174,10 @@ export function PrintableMonthlyReport({ data }: PrintableMonthlyReportProps) {
         </table>
       </div>
 
-      {/* 5. Pending DMT Compliance */}
+      {/* 5. Pending RMV Compliance */}
       <div>
         <h2 className="text-sm font-bold uppercase tracking-wider text-slate-800 mb-2 border-b border-slate-300 pb-1">
-          4. Department of Motor Traffic (DMT) Compliance Status
+          4. RMV Compliance Status
         </h2>
         <table className="w-full border-collapse border border-slate-300 text-[10px]">
           <thead>
@@ -186,14 +186,14 @@ export function PrintableMonthlyReport({ data }: PrintableMonthlyReportProps) {
               <th className="border border-slate-300 p-1.5 text-left font-bold">Customer Name</th>
               <th className="border border-slate-300 p-1.5 text-left font-bold">Vehicle Model & VIN</th>
               <th className="border border-slate-300 p-1.5 text-left font-bold">Missing Documentation</th>
-              <th className="border border-slate-300 p-1.5 text-center font-bold">DMT Status</th>
+              <th className="border border-slate-300 p-1.5 text-center font-bold">RMV Status</th>
             </tr>
           </thead>
           <tbody>
             {data.pendingDMT.registrations.length === 0 ? (
               <tr>
                 <td colSpan={5} className="border border-slate-300 p-2 text-center text-slate-500">
-                  All vehicle registrations are fully completed with DMT.
+                  All vehicle registrations are fully completed with RMV.
                 </td>
               </tr>
             ) : (

@@ -468,10 +468,10 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
                               variant="secondary"
                               size="sm"
                               className="h-8 gap-1 text-xs font-semibold hover:bg-primary hover:text-white transition-all"
-                              title="DMT Registration Tracker & Delivery Handover"
+                              title="RMV Registration Tracker & Delivery Handover"
                             >
                               <FileCheck2 className="size-3.5 text-primary-foreground group-hover:text-white" />
-                              DMT & Handover
+                              RMV & Handover
                             </Button>
                           </Link>
                           <Link href={`/dashboard/sales/${sale.id}/invoice`}>

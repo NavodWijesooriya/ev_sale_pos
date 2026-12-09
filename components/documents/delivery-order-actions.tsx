@@ -33,11 +33,14 @@ export function DeliveryOrderActions({
   canManage,
   canOverride,
   compact = false,
+  autoOpenDo = false,
 }: {
   row: DeliveryOrderRow
   canManage: boolean
   canOverride: boolean
   compact?: boolean
+  /** Open the "Record DO" dialog once on mount (deep link from a customer profile for a sale without a DO). */
+  autoOpenDo?: boolean
 }) {
   const router = useRouter()
   const [open, setOpen] = React.useState<DialogKind>(null)
@@ -85,6 +88,14 @@ export function DeliveryOrderActions({
     if (kind === "withdraw") setReason("")
     setOpen(kind)
   }
+
+  const autoOpened = React.useRef(false)
+  React.useEffect(() => {
+    if (!autoOpenDo || !canManage || autoOpened.current) return
+    autoOpened.current = true
+    openDialog("do")
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenDo, canManage])
 
   async function run(action: () => Promise<{ success: boolean; error?: string; message?: string; duplicate?: boolean; needsOwnerConfirm?: boolean }>) {
     setBusy(true)

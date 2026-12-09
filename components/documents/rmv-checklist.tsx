@@ -77,7 +77,17 @@ export function RmvChecklist({ saleId, info, canManage, vehicleLabel, dealership
   const [message, setMessage] = React.useState("")
   const [regDraft, setRegDraft] = React.useState(info.registrationNumber ?? "")
 
-  const { state, steps } = info
+  // Document ticks apply instantly; the server value takes over once the refreshed data arrives (or the tick is reverted on failure).
+  const [pendingDocs, setPendingDocs] = React.useState<Partial<Record<DocumentKey, boolean>>>({})
+  const [seenState, setSeenState] = React.useState(info.state)
+  if (seenState !== info.state) {
+    setSeenState(info.state)
+    const stillPending = Object.fromEntries(Object.entries(pendingDocs).filter(([key, value]) => info.state[key as DocumentKey] !== value))
+    if (Object.keys(stillPending).length !== Object.keys(pendingDocs).length) setPendingDocs(stillPending)
+  }
+
+  const { steps } = info
+  const state = { ...info.state, ...pendingDocs }
   const [s1, s2, s3, s4, s5, s6] = steps
   const collected = documentsCollectedCount(state)
   const handedOver = state.crHandedOver && state.plateHandedOver
@@ -140,7 +150,28 @@ export function RmvChecklist({ saleId, info, canManage, vehicleLabel, dealership
     setDialog(next)
   }
 
-  const toggleDocument = (key: DocumentKey, value: boolean) => run(`doc-${key}`, () => updateRmvDocuments({ saleId, [key]: value }))
+  async function toggleDocument(key: DocumentKey, value: boolean) {
+    setError(null)
+    setPendingDocs((current) => ({ ...current, [key]: value }))
+    const revert = (text: string) => {
+      setPendingDocs((current) => {
+        const { [key]: _dropped, ...rest } = current
+        return rest
+      })
+      setError(text)
+      toast.error(text)
+    }
+    try {
+      const result = await updateRmvDocuments({ saleId, [key]: value })
+      if (result.success) {
+        router.refresh()
+        return
+      }
+      revert(result.error ?? "Could not save the document tick.")
+    } catch (caught) {
+      revert(caught instanceof Error ? caught.message : "Could not save the document tick.")
+    }
+  }
 
   async function undoHandover(doc: Doc) {
     if (!window.confirm(`Clear the ${doc === "CR" ? "registration certificate" : "number plate"} hand-over?`)) return
@@ -255,7 +286,7 @@ export function RmvChecklist({ saleId, info, canManage, vehicleLabel, dealership
                     type="checkbox"
                     className="mt-0.5 size-4 accent-emerald-600"
                     checked={state[key]}
-                    disabled={locked || state.rmvSubmitted || busy !== null}
+                    disabled={locked || state.rmvSubmitted}
                     onChange={(event) => toggleDocument(key, event.target.checked)}
                     data-testid={`doc-${key}`}
                   />

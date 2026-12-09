@@ -16,7 +16,7 @@ const DOCS = [
 /** The DMT tracker table on the Reports overview: rows are bikes whose RMV is not Completed. */
 async function trackerRow(page: Page) {
   await page.goto("/dashboard/reports")
-  await expect(page.getByText("Department of Motor Traffic (DMT) Registration Tracker")).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText("RMV Registration Tracker")).toBeVisible({ timeout: 60_000 })
   return page.getByRole("row").filter({ hasText: CHASSIS })
 }
 
@@ -175,7 +175,7 @@ test.describe.serial("RMV: one 6-step checklist, status derived from it", () => 
   test("a completed RMV leaves the Pending DMT report and the registry shows the plate", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
     await page.goto("/dashboard/reports")
-    await expect(page.getByText("Department of Motor Traffic (DMT) Registration Tracker")).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText("RMV Registration Tracker")).toBeVisible({ timeout: 60_000 })
     await expect(page.getByRole("row").filter({ hasText: CHASSIS })).toHaveCount(0)
 
     await page.goto("/dashboard/documents/rmv")

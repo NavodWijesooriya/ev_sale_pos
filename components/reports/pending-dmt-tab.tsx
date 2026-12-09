@@ -104,7 +104,7 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
               <span className="text-xs font-normal text-muted-foreground">files</span>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Awaiting DMT number plates & book
+              Awaiting RMV number plates & book
             </p>
           </CardContent>
         </Card>
@@ -166,7 +166,7 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
           </CardContent>
         </Card>
 
-        {/* Processing at DMT */}
+        {/* Processing at RMV */}
         <Card className="border-primary/30 bg-primary/5 shadow-xs">
           <CardContent className="p-4 space-y-1">
             <div className="flex items-center justify-between">
@@ -193,10 +193,10 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
             <div>
               <CardTitle className="text-base font-bold flex items-center gap-2">
                 <FileCheck2 className="h-4 w-4 text-primary-foreground" />
-                Department of Motor Traffic (DMT) Registration Tracker
+                RMV Registration Tracker
               </CardTitle>
               <CardDescription className="text-xs">
-                Sri Lanka DMT electric bike registration compliance, documentation audit, and status monitoring
+                Sri Lanka RMV electric bike registration compliance, documentation audit, and status monitoring
               </CardDescription>
             </div>
 
@@ -241,9 +241,9 @@ export function PendingDMTTab({ data }: PendingDMTTabProps) {
           {filteredRegistrations.length === 0 ? (
             <div className="py-12 text-center text-xs text-muted-foreground flex flex-col items-center justify-center">
               <CheckCircle2 className="h-8 w-8 text-emerald-500/40 mb-2" />
-              <p className="font-semibold text-foreground">All DMT Registrations Clear</p>
+              <p className="font-semibold text-foreground">All RMV Registrations Clear</p>
               <p className="text-[11px] text-muted-foreground max-w-xs mt-1">
-                No incomplete DMT registration files matching this filter.
+                No incomplete RMV registration files matching this filter.
               </p>
             </div>
           ) : (

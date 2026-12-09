@@ -12,7 +12,7 @@ export const instant = false
 
 export const metadata = {
   title: "Bike Details | Ev Sale Pos",
-  description: "One bike: batch, sale and DMT / RMV registration progress",
+  description: "One bike: batch, sale and RMV registration progress",
 }
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
@@ -113,7 +113,7 @@ export default async function BikeDetailsPage({ params }: { params: Promise<{ ve
                 <OwnershipHistoryList history={bike.ownership} linkCustomers={bike.canViewCustomers} />
                 {bike.dmtOwnerName && (
                   <p className="mt-3 text-xs text-muted-foreground">
-                    DMT / RMV registration is in the name of <strong className="text-foreground">{bike.dmtOwnerName}</strong>.
+                    RMV registration is in the name of <strong className="text-foreground">{bike.dmtOwnerName}</strong>.
                   </p>
                 )}
               </CardContent>
@@ -124,7 +124,7 @@ export default async function BikeDetailsPage({ params }: { params: Promise<{ ve
       ) : (
         <Card>
           <CardContent className="py-6 text-sm text-muted-foreground">
-            This bike has not been sold yet, so there is no DMT / RMV registration to track.
+            This bike has not been sold yet, so there is no RMV registration to track.
           </CardContent>
         </Card>
       )}

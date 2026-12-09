@@ -9,8 +9,8 @@ import { getCommissionSyncWarning } from "@/app/actions/do-commission"
 export const instant = false
 
 export const metadata = {
-  title: "EV Bike Sale & DMT Registration | Ev Sale Pos",
-  description: "EV bike handover, delivery note, warranty activation and DMT registration tracking",
+  title: "EV Bike Sale & RMV Registration | Ev Sale Pos",
+  description: "EV bike handover, delivery note, warranty activation and RMV registration tracking",
 }
 
 interface SalePageProps {

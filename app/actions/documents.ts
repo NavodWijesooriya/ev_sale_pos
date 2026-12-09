@@ -135,6 +135,7 @@ export interface DeliveryOrderRow {
   invoiceNumber: string
   saleDate: string
   branchName: string
+  customerId: string
   customerName: string
   customerPhone: string
   vehicle: string
@@ -189,6 +190,7 @@ function buildDoRow(sale: SaleRecord, user: AuthSessionUser): DeliveryOrderRow {
     invoiceNumber: sale.invoiceNumber,
     saleDate: sale.saleDate.toISOString(),
     branchName: sale.branch.name,
+    customerId: sale.customer.id,
     customerName: sale.customer.name,
     customerPhone: sale.customer.phone,
     vehicle: model,
@@ -273,6 +275,29 @@ export async function getDeliveryOrders(): Promise<Result<{ data: DeliveryOrders
   } catch (error) {
     console.error("getDeliveryOrders error:", error)
     return fail(error, "Could not load Delivery Orders.")
+  }
+}
+
+/** One customer's finance sales with their Delivery Order status (for the customer profile). Same access rules as the Delivery Orders page. */
+export async function getCustomerDeliveryOrders(customerId: string): Promise<Result<{ data: DeliveryOrdersData }>> {
+  try {
+    const user = await requireView()
+    const sales = await prisma.sale.findMany({
+      where: { organizationId: user.organizationId, ...branchFilter(user), ...activeSale, paymentType: "FINANCE", customerId },
+      include: SALE_INCLUDE,
+      orderBy: { saleDate: "desc" },
+    })
+    return {
+      success: true,
+      data: {
+        rows: sales.map((sale) => buildDoRow(sale, user)),
+        canManage: hasPermission(user, "MANAGE_DOCUMENTS"),
+        canOverride: canOverrideDoDelivery(user),
+        canSeeAmounts: canSeeDoAmounts(user),
+      },
+    }
+  } catch (error) {
+    return fail(error, "Could not load this customer's Delivery Orders.")
   }
 }
 

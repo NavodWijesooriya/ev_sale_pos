@@ -109,7 +109,7 @@ export function SalesDashboard({
           </div>
           <p className="text-sm text-muted-foreground mt-1 flex items-center gap-1.5">
             <Building2 className="h-4 w-4 text-primary" />
-            <span>Showroom: <strong>{dealershipName}</strong> • Real-time lease calculations & DMT tracking</span>
+            <span>Showroom: <strong>{dealershipName}</strong> • Real-time lease calculations & RMV tracking</span>
           </p>
         </div>
 

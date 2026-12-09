@@ -36,11 +36,14 @@ import {
   Clock,
   CheckCircle2,
   FileCheck2,
+  FileSignature,
   Printer,
   Receipt,
 } from "lucide-react"
 import { CustomerType, PaymentMethod, ServiceType, DMTStatus } from "@prisma/client"
 import { formatLKR } from "@/lib/currency"
+import type { DeliveryOrdersData } from "@/app/actions/documents"
+import { StageBadge } from "@/components/documents/delivery-orders-view"
 import { setVehicleFreeServiceEntitlement } from "@/app/actions/services"
 import { EditCustomerDialog } from "@/components/customers/edit-customer-dialog"
 import { DMT_STATUS_LABELS, normaliseStoredStatus } from "@/lib/dmt"
@@ -160,13 +163,23 @@ export interface CustomerProfileData {
 interface CustomerProfileProps {
   customer: CustomerProfileData
   canManageFreeServiceEntitlement: boolean
+  /** Opens on this tab ("purchases" | "documents" | "delivery-orders" | "services"). */
+  initialTab?: string
+  /** Null when the user may not see Received Documents (the links and the Delivery Orders tab are then hidden). */
+  deliveryOrders?: DeliveryOrdersData | null
 }
 
 export function CustomerProfile({
   customer,
   canManageFreeServiceEntitlement,
+  initialTab,
+  deliveryOrders = null,
 }: CustomerProfileProps) {
-  const [activeTab, setActiveTab] = useState<string>("purchases")
+  const canViewDocs = deliveryOrders !== null
+  const doBySale = new Map((deliveryOrders?.rows ?? []).map((row) => [row.saleId, row] as const))
+  const [activeTab, setActiveTab] = useState<string>(
+    initialTab === "documents" || initialTab === "services" || (initialTab === "delivery-orders" && canViewDocs) ? initialTab : "purchases",
+  )
   const [entitlementDrafts, setEntitlementDrafts] = useState<Record<string, string>>({})
   const [savingEntitlementFor, setSavingEntitlementFor] = useState<string | null>(null)
   const router = useRouter()
@@ -444,7 +457,7 @@ export function CustomerProfile({
 
       {/* Main History Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
-        <TabsList className="grid grid-cols-3 max-w-lg h-11 bg-muted/80 p-1">
+        <TabsList className={`grid ${canViewDocs ? "grid-cols-4 max-w-2xl" : "grid-cols-3 max-w-lg"} h-11 bg-muted/80 p-1`}>
           <TabsTrigger value="purchases" className="gap-2 text-xs font-bold">
             <Bike className="size-4" />
             EV Bike Purchases
@@ -459,6 +472,15 @@ export function CustomerProfile({
               {customer.sales.length}
             </Badge>
           </TabsTrigger>
+          {canViewDocs && (
+            <TabsTrigger value="delivery-orders" className="gap-2 text-xs font-bold" data-testid="profile-tab-delivery-orders">
+              <FileSignature className="size-4" />
+              Delivery Orders
+              <Badge variant="secondary" className="ml-1 text-[10px] py-0 px-1.5 h-4">
+                {doBySale.size}
+              </Badge>
+            </TabsTrigger>
+          )}
           <TabsTrigger value="services" className="gap-2 text-xs font-bold">
             <Wrench className="size-4" />
             Service History
@@ -633,7 +655,7 @@ export function CustomerProfile({
                                     className="h-8 gap-1 text-xs font-semibold hover:bg-primary hover:text-white transition-all"
                                   >
                                     <FileCheck2 className="size-3.5 text-primary-foreground group-hover:text-white" />
-                                    DMT
+                                    RMV
                                   </Button>
                                 </Link>
                                 <Link href={`/dashboard/sales/${sale.id}/invoice`}>
@@ -698,9 +720,18 @@ export function CustomerProfile({
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge variant="outline">{DMT_STATUS_LABELS[normaliseStoredStatus(dmt?.status ?? "Pending") === "Cancelled" ? "Pending" : (normaliseStoredStatus(dmt?.status ?? "Pending") as "Pending" | "Processing" | "Completed")]}</Badge>
-                        <Link href={`/dashboard/sales/${sale.id}`} className="text-xs font-medium text-primary hover:underline">
-                          RMV checklist
-                        </Link>
+                        {canViewDocs ? (
+                          <Link href={`/dashboard/documents/rmv?sale=${sale.id}&from=${customer.id}`} data-testid="open-rmv-checklist">
+                            <Button size="sm" className="h-8 gap-1 text-xs font-semibold">
+                              <FileCheck2 className="size-3.5" />
+                              Open RMV checklist
+                            </Button>
+                          </Link>
+                        ) : (
+                          <Link href={`/dashboard/sales/${sale.id}`} className="text-xs font-medium text-primary hover:underline">
+                            RMV checklist
+                          </Link>
+                        )}
                       </div>
                     </div>
                   )
@@ -709,6 +740,70 @@ export function CustomerProfile({
             </CardContent>
           </Card>
         </TabsContent>
+
+        {/* TAB: DELIVERY ORDERS (finance sales; the work itself is done on Received Documents) */}
+        {canViewDocs && (
+          <TabsContent value="delivery-orders" className="m-0 focus-visible:outline-none space-y-4">
+            <Card className="border-border/60 shadow-sm bg-card/60 backdrop-blur">
+              <CardHeader className="pb-3 border-b border-border/40">
+                <CardTitle className="text-base font-bold flex items-center gap-2">
+                  <FileSignature className="size-4 text-primary" />
+                  Delivery Orders
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  The finance company&apos;s Delivery Order for each finance sale. Open it to record the DO, delivery or claim.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-4 space-y-3">
+                {customer.sales.length === 0 ? (
+                  <div className="text-center py-8 text-xs text-muted-foreground">No purchased vehicles are linked to this customer yet.</div>
+                ) : (
+                  customer.sales.map((sale) => {
+                    const row = doBySale.get(sale.id)
+                    const m = sale.items[0]?.vehicle?.vehicleModel
+                    const label = m ? `${m.brand} ${m.modelName}` : "EV Motorcycle"
+                    return (
+                      <div key={sale.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3" data-testid="customer-do-row">
+                        <div className="min-w-0 text-sm">
+                          <p className="font-semibold">{label}</p>
+                          {row ? (
+                            <div className="mt-0.5 space-y-0.5 text-xs text-muted-foreground">
+                              <p>
+                                {row.financeCompany}
+                                {row.financeOffice ? ` · ${row.financeOffice}` : ""}
+                              </p>
+                              <p>
+                                {row.doNumber ? `DO no. ${row.doNumber} · DO date ${row.doDate ?? "-"}` : "No Delivery Order recorded yet"}
+                                {row.doAmount !== null ? ` · DO amount ${formatLKR(row.doAmount)}` : ""}
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-muted-foreground">Chassis {sale.items[0]?.vehicle?.chassisNumber || "-"}</p>
+                          )}
+                        </div>
+                        {row ? (
+                          <div className="flex items-center gap-2">
+                            <StageBadge stage={row.stage} />
+                            <Link href={`/dashboard/documents/delivery-orders?sale=${sale.id}&from=${customer.id}`} data-testid="open-delivery-order">
+                              <Button size="sm" className="h-8 gap-1 text-xs font-semibold">
+                                <FileSignature className="size-3.5" />
+                                Open delivery order
+                              </Button>
+                            </Link>
+                          </div>
+                        ) : (
+                          <Badge variant="outline" className="text-xs font-medium text-muted-foreground" data-testid="no-do-needed">
+                            No DO needed (cash sale)
+                          </Badge>
+                        )}
+                      </div>
+                    )
+                  })
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
 
         {/* TAB 2: SERVICE HISTORY */}
         <TabsContent value="services" className="m-0 focus-visible:outline-none">
