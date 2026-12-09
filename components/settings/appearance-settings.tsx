@@ -248,7 +248,7 @@ export function AppearanceSettings({ initialData }: AppearanceSettingsProps) {
                     maxLength={2000}
                     value={invoiceTerms}
                     onChange={(e) => setInvoiceTerms(e.target.value)}
-                    placeholder="Leave empty to use the standard short terms."
+                    placeholder="One term per line. Leave empty to use the standard terms."
                     className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
                   />
                 </div>

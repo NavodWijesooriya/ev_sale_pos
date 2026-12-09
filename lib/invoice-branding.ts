@@ -6,6 +6,24 @@ export const FALLBACK_SECONDARY_COLOR = "#d4a72c"
 export const DEFAULT_INVOICE_TERMS =
   "Goods once sold are not returnable or refundable. Warranty applies to manufacturing defects only, as stated on the warranty card, and is void for misuse, accidents or unauthorised repairs. Please check the vehicle and accessories before taking delivery."
 
+/** Bullets printed on the bike sale invoice when the dealership has not written its own terms. */
+export function defaultInvoiceTermLines(dealerName: string): string[] {
+  return [
+    `All Purchase Orders and pertinent Cheques from banks and approved leasing/finance companies shall be drawn in favour of ${dealerName} and crossed "Account Payee only".`,
+    "Customer's signature on this \"INVOICE\" shall be placed at the time of delivery of the Scooter.",
+    "The Company shall not be liable for any failure or delay to perform any obligation under this instrument due to force majeure or Act of God beyond its control.",
+  ]
+}
+
+/** The dealership's own terms (one bullet per line, leading bullet characters ignored), or the defaults. */
+export function invoiceTermLines(custom: string | null | undefined, dealerName: string): string[] {
+  const lines = (custom ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*[-*\u2022]\s*/, "").trim())
+    .filter(Boolean)
+  return lines.length > 0 ? lines : defaultInvoiceTermLines(dealerName)
+}
+
 /** A #rrggbb colour, or the fallback. */
 export function safeBrandColor(value: string | null | undefined, fallback: string = FALLBACK_BRAND_COLOR): string {
   return value && /^#[0-9a-fA-F]{6}$/.test(value.trim()) ? value.trim() : fallback
