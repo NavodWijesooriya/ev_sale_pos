@@ -27,6 +27,7 @@ export interface InvoiceSaleData {
   /** NONE / THIRD_PARTY / FULL_DEALER, or CUSTOMER_OWN when the customer arranged their own policy. */
   insuranceType?: string | null
   insurancePolicyNo?: string | null
+  insuranceCompany?: { name: string } | null
   tinNumber?: string | null
   /** Names of the free items given with the sale (saved as they were). */
   freeItems?: string[] | null
@@ -243,10 +244,20 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
   const insuranceLabel =
     sale.insuranceType === "CUSTOMER_OWN"
       ? `Customer's own${sale.insurancePolicyNo ? ` · Policy ${sale.insurancePolicyNo}` : ""}`
-      : insurancePremium > 0
+      : sale.insuranceType === "FULL_DEALER" || insurancePremium > 0
         ? "Full insurance"
-        : thirdPartyInsurance > 0
+        : sale.insuranceType === "THIRD_PARTY" || thirdPartyInsurance > 0
           ? "Third-party"
+          : null
+  // Information only: the customer pays every premium straight to the insurer, so no amount is shown in the totals.
+  // Older sales that saved an insurance amount inside the total keep their own line (and no note).
+  const insuranceNote =
+    insurancePremium > 0 || thirdPartyInsurance > 0
+      ? null
+      : sale.insuranceType === "THIRD_PARTY" || sale.insuranceType === "FULL_DEALER"
+        ? `${sale.insuranceType === "THIRD_PARTY" ? "Third-party" : "Full"} insurance arranged with ${sale.insuranceCompany?.name ?? "the insurance company"}${sale.insurancePolicyNo ? ` (policy ${sale.insurancePolicyNo})` : ""} — premium paid directly to the insurer`
+        : sale.insuranceType === "CUSTOMER_OWN"
+          ? `Customer's own insurance${sale.insurancePolicyNo ? ` (policy ${sale.insurancePolicyNo})` : ""}`
           : null
 
   return (
@@ -578,6 +589,11 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                   <span>Balance due</span>
                   <span className="iv-money" data-testid="invoice-balance-due">{formatLKR(balanceDue)}</span>
                 </div>
+                {insuranceNote && (
+                  <p className="small" data-testid="invoice-insurance-note" style={{ padding: "8px 18px", margin: 0 }}>
+                    {insuranceNote}
+                  </p>
+                )}
               </div>
             </div>
 

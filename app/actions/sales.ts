@@ -262,24 +262,20 @@ export async function createNewSale(
       // on the sale, so a later settings change does not touch this sale. They are not part of the commission basis
       // or of the finance amount: the finance loan (and the receivable) cover the bike price only.
       const rmvCharge = rmvChargeFor(chargeSettings, isFinance)
-      // Insurance is one choice (None / Third-party / Full), always paid by the customer: third-party is the owner's
-      // fixed amount, Full is the premium typed on the form.
       // The customer's own policy (arranged by the customer) is only recorded: no company, no charge, no commission.
       const customerOwnInsurance = data.insuranceType !== "NONE" && data.insuranceArrangedBy === "CUSTOMER"
       const dealerInsurance = data.insuranceType !== "NONE" && !customerOwnInsurance
       if (dealerInsurance && !insuranceCompany) {
         throw new Error("Select the insurance company for the insurance arranged by the dealership.")
       }
-      const thirdPartyInsurance = dealerInsurance && data.insuranceType === "THIRD_PARTY" ? chargeSettings.thirdPartyInsurance : 0
-      const insurancePremium = dealerInsurance && data.insuranceType === "FULL_DEALER" ? Math.max(0, data.insurancePremium ?? 0) : 0
-      if (dealerInsurance && data.insuranceType === "FULL_DEALER" && insurancePremium <= 0) {
-        throw new Error("Enter the policy premium for the full insurance.")
-      }
+      // The customer pays EVERY insurance premium (third-party or full) directly to the insurance company, so no insurance
+      // amount is ever added to this sale: the premium typed here is saved as information only.
+      const insurancePremiumInfo = dealerInsurance && (data.insurancePremium ?? 0) > 0 ? data.insurancePremium! : null
       const financeAmt = isFinance ? (data.financeAmount ?? 0) : 0
       // The finance amount covers the bike price only. The extended warranty, RMV, insurance, parts and any other
       // customer-paid item are paid by the customer at the POS, so a larger figure is rejected.
       if (financeAmt > subtotal + 0.5) {
-        throw new Error("The finance amount cannot be more than the bike price. The extended warranty, parts, RMV, insurance and other charges are paid by the customer.")
+        throw new Error("The finance amount cannot be more than the bike price. The extended warranty, parts, RMV and other charges are paid by the customer.")
       }
       const downPmt = isFinance ? (data.downPayment ?? 0) : 0
       // Commission is worked out and saved on EVERY finance sale, whoever creates it. Only the owner can change the
@@ -324,10 +320,9 @@ export async function createNewSale(
           userId,
           vehicleId: vehicle.id,
           invoiceNumber,
-          totalAmount: Math.max(0, subtotal + warrantyCharge + rmvCharge + thirdPartyInsurance + insurancePremium - advanceAmount),
+          totalAmount: Math.max(0, subtotal + warrantyCharge + rmvCharge - advanceAmount),
           rmvCharge,
-          thirdPartyInsurance,
-          insurancePremium,
+          insurancePremiumInfo,
           // The TIN typed on the sale wins; otherwise the one captured with the advance being used.
           tinNumber: normalizeTin(data.tinNumber) ?? normalizeTin(pendingAdvance?.tinNumber),
           paymentMethod: data.paymentMethod,
@@ -348,7 +343,7 @@ export async function createNewSale(
           financeCompanyId: isFinance ? financeCompanyId : null,
           insuranceCompanyId: effectiveInsuranceCompanyId,
           insuranceType,
-          insurancePolicyNo: customerOwnInsurance ? data.insurancePolicyNo?.trim() || null : null,
+          insurancePolicyNo: data.insuranceType !== "NONE" ? data.insurancePolicyNo?.trim() || null : null,
           // Office names are kept on the sale as they were.
           financeOfficeId: isFinance && financeOffice ? financeOffice.id : null,
           financeOfficeName: isFinance && financeOffice ? financeOffice.name : null,
@@ -400,7 +395,7 @@ export async function createNewSale(
         entityType: "Sale",
         entityId: sale.id,
         branchId: vehicle.branchId,
-        description: `Invoice ${sale.invoiceNumber}: ${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName} (${vehicle.chassisNumber}), ${isFinance ? "finance" : "cash"} sale (RMV ${rmvCharge}, third-party insurance ${thirdPartyInsurance}, insurance premium ${insurancePremium}, extended warranty ${warrantyCharge})${partsPlan.lines.length > 0 ? `; parts & accessories ${partsPlan.lines.map((l) => `${l.quantity} x ${l.sku}`).join(", ")} (Rs. ${partsPlan.total})` : ""}`,
+        description: `Invoice ${sale.invoiceNumber}: ${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName} (${vehicle.chassisNumber}), ${isFinance ? "finance" : "cash"} sale (RMV ${rmvCharge}, extended warranty ${warrantyCharge}, insurance ${insuranceType})${partsPlan.lines.length > 0 ? `; parts & accessories ${partsPlan.lines.map((l) => `${l.quantity} x ${l.sku}`).join(", ")} (Rs. ${partsPlan.total})` : ""}`,
       })
 
       // What the seller earns on this sale (staff commission), frozen with the rates in force today.

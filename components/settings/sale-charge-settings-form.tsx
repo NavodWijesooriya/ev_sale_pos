@@ -18,7 +18,6 @@ export function SaleChargeSettingsForm({ settings }: { settings: SaleChargeSetti
   const router = useRouter()
   const [rmvFinance, setRmvFinance] = React.useState(String(settings.rmvChargeFinance))
   const [rmvCash, setRmvCash] = React.useState(String(settings.rmvChargeCash))
-  const [insurance, setInsurance] = React.useState(String(settings.thirdPartyInsurance))
   const [saving, setSaving] = React.useState(false)
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
@@ -28,7 +27,6 @@ export function SaleChargeSettingsForm({ settings }: { settings: SaleChargeSetti
       const result = await saveSaleChargeSettings({
         rmvChargeFinance: toNumber(rmvFinance),
         rmvChargeCash: toNumber(rmvCash),
-        thirdPartyInsurance: toNumber(insurance),
       })
       if (!result.success) {
         toast.error(result.message)
@@ -80,27 +78,6 @@ export function SaleChargeSettingsForm({ settings }: { settings: SaleChargeSetti
               required
             />
           </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Third-party insurance</CardTitle>
-          <CardDescription>
-            Added to a sale when staff tick the Third-party insurance box on the sale form.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="max-w-xs space-y-2">
-          <Label htmlFor="third-party-insurance">Third-party insurance amount (Rs.)</Label>
-          <Input
-            id="third-party-insurance"
-            type="number"
-            min="0"
-            step="1"
-            value={insurance}
-            onChange={(e) => setInsurance(e.target.value)}
-            required
-          />
         </CardContent>
       </Card>
 

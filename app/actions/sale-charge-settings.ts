@@ -18,7 +18,6 @@ const amount = (label: string) =>
 const saveSchema = z.object({
   rmvChargeFinance: amount("RMV charge (Finance)"),
   rmvChargeCash: amount("RMV charge (Cash)"),
-  thirdPartyInsurance: amount("Third-party insurance"),
 })
 
 export type SaveSaleChargeSettingsInput = z.infer<typeof saveSchema>
@@ -45,9 +44,6 @@ export async function saveSaleChargeSettings(input: SaveSaleChargeSettingsInput)
       if (previous.rmvChargeCash !== data.rmvChargeCash) {
         lines.push(`RMV charge (Cash) ${previous.rmvChargeCash} -> ${data.rmvChargeCash}`)
       }
-      if (previous.thirdPartyInsurance !== data.thirdPartyInsurance) {
-        lines.push(`third-party insurance ${previous.thirdPartyInsurance} -> ${data.thirdPartyInsurance}`)
-      }
       if (!lines.length) return false
 
       await tx.commissionSettings.upsert({
@@ -56,13 +52,11 @@ export async function saveSaleChargeSettings(input: SaveSaleChargeSettingsInput)
           organizationId: owner.organizationId,
           rmvChargeFinance: data.rmvChargeFinance,
           rmvChargeCash: data.rmvChargeCash,
-          thirdPartyInsuranceAmount: data.thirdPartyInsurance,
           updatedById: owner.id,
         },
         update: {
           rmvChargeFinance: data.rmvChargeFinance,
           rmvChargeCash: data.rmvChargeCash,
-          thirdPartyInsuranceAmount: data.thirdPartyInsurance,
           updatedById: owner.id,
         },
       })

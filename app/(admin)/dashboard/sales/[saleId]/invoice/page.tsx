@@ -112,6 +112,7 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
         },
       },
       financeDetail: true,
+      insuranceCompany: { select: { name: true } },
       partLines: { orderBy: { createdAt: "asc" } },
       financeCompany: {
         select: {

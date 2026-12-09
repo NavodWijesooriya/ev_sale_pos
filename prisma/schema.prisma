@@ -724,8 +724,9 @@ model Sale {
   // Customer-paid charges added at sale time, saved separately from the bike price (snapshot of the owner settings then).
   rmvCharge               Float                  @default(0)
   thirdPartyInsurance     Float                  @default(0)
-  insurancePremium        Float                  @default(0) // Full insurance policy premium, paid by the customer
-  insurancePolicyNo       String? // Policy number, recorded when the customer arranged their own insurance
+  insurancePremium        Float                  @default(0) // LEGACY: premium that older sales added into the total. New sales never charge insurance.
+  insurancePremiumInfo    Float? // Premium the customer pays DIRECTLY to the insurer: information only, never in any total
+  insurancePolicyNo       String? // Policy number (dealer-arranged or customer's own insurance)
   tinNumber               String? // optional customer TIN, printed on the invoice
   advanceDeducted         Float                  @default(0) // Amount deducted from advance payment at checkout
   financeCommission       Float?

@@ -77,15 +77,13 @@ export const createNewSaleSchema = z.object({
 
 export type CreateNewSaleInput = z.infer<typeof createNewSaleSchema>
 
-/** Defaults for the customer-paid sale charges; the owner can change them under Settings > Sale Charges. */
+/** Defaults for the customer-paid sale charges (insurance is paid straight to the insurer, so it is not a sale charge); the owner can change them under Settings > Sale Charges. */
 export const DEFAULT_RMV_CHARGE_FINANCE = 14_300
 export const DEFAULT_RMV_CHARGE_CASH = 10_300
-export const DEFAULT_THIRD_PARTY_INSURANCE = 1_200
 
 export interface SaleChargeSettings {
   rmvChargeFinance: number
   rmvChargeCash: number
-  thirdPartyInsurance: number
 }
 
 /** RMV charge for a payment type. Finance sales and cash sales have different amounts. */
