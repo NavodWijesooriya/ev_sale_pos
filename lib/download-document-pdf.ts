@@ -73,6 +73,7 @@ export async function downloadDocumentPdf(
   if (options.paginate && !fitsOnePage) {
     const pageCanvasHeight = Math.floor((canvas.width * pageHeight) / pageWidth)
     const marginMm = 0
+    const totalPages = Math.ceil(canvas.height / pageCanvasHeight)
     for (let offset = 0, page = 0; offset < canvas.height; offset += pageCanvasHeight, page++) {
       const slice = document.createElement("canvas")
       slice.width = canvas.width
@@ -84,6 +85,10 @@ export async function downloadDocumentPdf(
       context.drawImage(canvas, 0, offset, canvas.width, slice.height, 0, 0, canvas.width, slice.height)
       if (page > 0) pdf.addPage()
       pdf.addImage(slice.toDataURL("image/jpeg", 0.98), "JPEG", marginMm, marginMm, pageWidth, (slice.height * pageWidth) / slice.width)
+      // "Page x of y" only exists on a document of more than one page.
+      pdf.setFontSize(8)
+      pdf.setTextColor(120, 130, 145)
+      pdf.text(`Page ${page + 1} of ${totalPages}`, pageWidth / 2, pageHeight - 4, { align: "center" })
     }
     pdf.save(`${filename}.pdf`)
     return

@@ -38,12 +38,125 @@ export function brandVars(org: Pick<InvoiceOrganization, "primaryColor" | "secon
   }
 }
 
+/** Compact A4 layout (print, PDF export and the pre-print measurement): body 11px, labels 9px, tighter spacing. */
+function compactCss(prefix: string): string {
+  const prefixes = prefix.split(",").map((p) => p.trim())
+  const rules: Array<[string, string]> = [
+    ["", "font-size: 11px; line-height: 1.35;"],
+    [" .iv-label", "font-size: 9px; letter-spacing: 1.1px;"],
+    [" .iv-lh-top", "height: 110px;"],
+    [" .iv-lh-logo", "left: 24px; top: 14px; max-height: 52px; max-width: 220px;"],
+    [" .iv-lh-name", "left: 24px; top: 26px; font-size: 20px;"],
+    [" .iv-lh-doc", "right: 24px; top: 14px;"],
+    [" .iv-lh-doc .type", "font-size: 22px; letter-spacing: 5px; margin-right: -5px;"],
+    [" .iv-lh-doc .no", "font-size: 11.5px; margin-top: 2px;"],
+    [" .iv-pill", "margin-top: 5px; padding: 2px 10px; font-size: 9px;"],
+    [" .iv-contact", "padding: 5px 24px 7px; gap: 12px;"],
+    [" .iv-contact .addr", "font-size: 9.5px; line-height: 1.4;"],
+    [" .iv-phone", "font-size: 12px;"],
+    [" .iv-phone i", "width: 18px; height: 18px;"],
+    [" .iv-lh-bottom", "height: 50px; margin-top: 4px;"],
+    [" .iv-lh-bottom .pb", "right: 24px; bottom: 8px;"],
+    [" .iv-body", "padding: 10px 24px 2px;"],
+    [" .iv-meta", "border-radius: 9px;"],
+    [" .iv-meta > div", "padding: 5px 10px; font-size: 9px; letter-spacing: 0.8px;"],
+    [" .iv-meta b", "font-size: 11px; margin-top: 1px;"],
+    [" .iv-cards", "gap: 10px; margin-top: 8px;"],
+    [" .iv-card", "padding: 7px 12px; border-radius: 10px;"],
+    [" .iv-card h3", "font-size: 13px; margin: 2px 0 5px;"],
+    [" .iv-kv", "font-size: 10.5px; gap: 2px 8px; grid-template-columns: 88px 1fr;"],
+    [" .iv-section", "margin-top: 9px;"],
+    [" .iv-section-head", "margin-bottom: 5px;"],
+    [" .iv-vehicle", "border-radius: 10px;"],
+    [" .iv-v-top", "padding: 6px 12px;"],
+    [" .iv-v-top h2", "font-size: 14px;"],
+    [" .iv-v-top .price", "font-size: 14px;"],
+    [" .iv-specs", "gap: 5px 10px; padding: 7px 12px 8px;"],
+    [" .iv-spec", "padding: 3px 8px; border-radius: 7px;"],
+    [" .iv-spec span", "font-size: 8.5px; letter-spacing: 0.8px;"],
+    [" .iv-spec b", "font-size: 10.5px; margin-top: 0;"],
+    [" .iv-chips", "margin-top: 6px; gap: 5px;"],
+    [" .iv-chip", "height: 18px; line-height: 14px; font-size: 9.5px; padding: 0 8px;"],
+    [" .iv-table", "font-size: 10.5px;"],
+    [" .iv-table th", "padding: 4px 8px; font-size: 9px;"],
+    [" .iv-table td", "padding: 3px 8px;"],
+    [" .iv-bottom", "margin-top: 9px;"],
+    [" .iv-bottom-grid", "grid-template-columns: 1fr 270px; gap: 16px;"],
+    [" .iv-info", "margin-bottom: 0;"],
+    [" .iv-info p", "font-size: 10.5px; margin-top: 3px; line-height: 1.35;"],
+    [" .iv-info .small", "font-size: 9.5px;"],
+    [" .iv-totals", "border-radius: 11px;"],
+    [" .iv-t-rows", "padding: 4px 14px;"],
+    [" .iv-t-row", "font-size: 10.5px; padding: 2px 0;"],
+    [" .iv-t-row.sub", "margin-top: 3px; padding-top: 4px;"],
+    [" .iv-grand", "padding: 8px 14px;"],
+    [" .iv-grand span", "font-size: 9px;"],
+    [" .iv-grand b", "font-size: 18px;"],
+    [" .iv-paid", "padding: 5px 14px; font-size: 10.5px;"],
+    [" .iv-due", "padding: 5px 14px; font-size: 10.5px;"],
+    [" .iv-sign", "margin-top: 16px; gap: 28px;"],
+    [" .iv-sign > div", "padding-top: 4px; font-size: 9px;"],
+    [" .iv-sign b", "font-size: 10px; margin-top: 1px;"],
+    [" .iv-terms", "margin-top: 6px; font-size: 8px; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;"],
+    [" .iv-thanks", "margin-top: 4px; font-size: 10.5px;"],
+    [" .iv-frame", "min-height: var(--iv-frame-h, 297mm);"],
+  ]
+  return rules.map(([suffix, decl]) => `${prefixes.map((p) => p + suffix).join(", ")} { ${decl} }`).join("\n")
+}
+
+/**
+ * Fits the A4 sheet on one printed page. Just before the browser prints it switches the sheet to the compact layout
+ * at the printable width (190 mm) and measures it: up to 10% too tall it is scaled down to fit; taller still, it
+ * flows onto more pages (page numbers, letterhead footer on the last page only).
+ */
+export function useA4PrintFit(ref: React.RefObject<HTMLElement | null>) {
+  React.useEffect(() => {
+    const MM = 96 / 25.4
+    const onBefore = () => {
+      const el = ref.current
+      if (!el || !el.classList.contains("iv-a4")) return
+      el.classList.add("iv-compact")
+      el.style.width = "190mm"
+      el.style.setProperty("--iv-frame-h", "0px")
+      const height = el.scrollHeight
+      el.style.removeProperty("--iv-frame-h")
+      el.style.removeProperty("width")
+      const avail = 274 * MM - 2
+      if (height <= avail) return
+      const scale = avail / height
+      if (scale >= 0.9) {
+        el.classList.add("iv-fit")
+        el.style.zoom = String(scale)
+        el.style.setProperty("--iv-fit-h", `${(274 / scale).toFixed(2)}mm`)
+      } else {
+        el.classList.add("iv-multi")
+        document.body.style.setProperty("page", "iv-a4-multi")
+      }
+    }
+    const onAfter = () => {
+      const el = ref.current
+      if (!el) return
+      el.classList.remove("iv-compact", "iv-fit", "iv-multi")
+      el.style.removeProperty("zoom")
+      el.style.removeProperty("--iv-fit-h")
+      document.body.style.removeProperty("page")
+    }
+    window.addEventListener("beforeprint", onBefore)
+    window.addEventListener("afterprint", onAfter)
+    return () => {
+      window.removeEventListener("beforeprint", onBefore)
+      window.removeEventListener("afterprint", onAfter)
+    }
+  }, [ref])
+}
+
 /**
  * One stylesheet for the invoice and receipt. `data-keep` stops the PDF export (html2canvas) from stripping it with
  * the app's other stylesheets, so the PDF looks like the screen. Plain CSS only (no oklch / lab / color-mix).
  *
- * Print: A4, the letterhead (header + footer) is a table header / footer group so it repeats on every page; the page
- * number strip comes from @page margin boxes (Chrome 131+) painted in the letterhead colour. Colours are forced on
+ * Print: A4 with 10mm margins; the compact layout (also used for the PDF) fits a normal sale on ONE page and
+ * useA4PrintFit scales it down up to 10% as a safety net. Only a longer document goes to page 2+, where the page
+ * number strip comes from @page margin boxes (Chrome 131+) and the letterhead footer shows on the last page only. Colours are forced on
  * and every key figure also has a text label, so a black & white print stays readable. Totals / signatures never split.
  */
 export function InvoiceStyles({ primary }: { primary: string }) {
@@ -63,8 +176,7 @@ export function InvoiceStyles({ primary }: { primary: string }) {
 .iv-mono { font-family: ui-monospace, SFMono-Regular, Consolas, "Courier New", monospace; }
 
 /* letterhead frame: header and footer repeat on every printed page */
-.iv-a4 { page: iv-a4; }
-.iv-frame { width: 100%; min-height: 297mm; border-collapse: collapse; border-spacing: 0; table-layout: fixed; }
+.iv-frame { width: 100%; min-height: var(--iv-frame-h, 297mm); border-collapse: collapse; border-spacing: 0; table-layout: fixed; }
 .iv-frame > thead { display: table-header-group; }
 .iv-frame > tfoot { display: table-footer-group; }
 .iv-frame > thead > tr > td, .iv-frame > tfoot > tr > td { padding: 0; }
@@ -91,7 +203,6 @@ export function InvoiceStyles({ primary }: { primary: string }) {
 .iv-lh-bottom { position: relative; height: 70px; margin-top: 8px; }
 .iv-lh-bottom svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .iv-lh-bottom .pb { position: absolute; right: 40px; bottom: 12px; font-size: 9px; color: rgba(255,255,255,0.8); z-index: 2; }
-.iv-lh-bottom .pg { position: absolute; left: 40px; bottom: 12px; font-size: 9px; color: rgba(255,255,255,0.8); z-index: 2; }
 
 .iv-body { padding: 16px 40px 6px; }
 .iv-meta { display: flex; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
@@ -119,7 +230,7 @@ export function InvoiceStyles({ primary }: { primary: string }) {
 .iv-spec span { display: block; font-size: 9px; color: #64748b; letter-spacing: 1px; text-transform: uppercase; font-weight: 600; }
 .iv-spec b { display: block; font-size: 11.5px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
 .iv-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
-.iv-chip { font-size: 10.5px; padding: 3px 10px; border-radius: 999px; font-weight: 600; color: #7a5c0a; background: var(--iv-gold-tint); border: 1px solid var(--iv-gold-line); }
+.iv-chip { display: inline-flex; align-items: center; height: 20px; line-height: 16px; font-size: 10.5px; padding: 0 10px; border-radius: 999px; font-weight: 600; color: #7a5c0a; background: var(--iv-gold-tint); border: 1px solid var(--iv-gold-line); }
 
 .iv-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
 .iv-table thead { display: table-header-group; }
@@ -172,24 +283,29 @@ export function InvoiceStyles({ primary }: { primary: string }) {
   background: var(--iv-primary); background: linear-gradient(90deg, var(--iv-primary), var(--iv-blue)); }
 .iv-receipt .center { text-align: center; }
 
+${compactCss(".iv-sheet.iv-a4.iv-compact, .iv-sheet.iv-a4.pdf-export")}
+
 @media print {
-  @page iv-a4 {
+  @page { size: A4; margin: 10mm; }
+  @page iv-a4-multi {
     size: A4;
-    margin: 0 0 7mm 0;
-    @bottom-left { content: "Page " counter(page) " of " counter(pages); background: ${primary}; color: rgba(255,255,255,0.85); font-size: 9px; padding-left: 14mm; text-align: left; }
+    margin: 10mm 10mm 14mm 10mm;
+    @bottom-left { content: "Page " counter(page) " of " counter(pages); background: ${primary}; color: rgba(255,255,255,0.85); font-size: 9px; padding-left: 4mm; text-align: left; }
     @bottom-center { content: ""; background: ${primary}; }
-    @bottom-right { content: "Powered by Code GN"; background: ${primary}; color: rgba(255,255,255,0.85); font-size: 9px; padding-right: 14mm; text-align: right; }
-    @bottom-left-corner { content: ""; background: ${primary}; }
-    @bottom-right-corner { content: ""; background: ${primary}; }
+    @bottom-right { content: "Powered by Code GN"; background: ${primary}; color: rgba(255,255,255,0.85); font-size: 9px; padding-right: 4mm; text-align: right; }
   }
   html, body { height: auto !important; overflow: visible !important; background: #ffffff !important; }
   .iv-page { padding: 0 !important; background: #ffffff !important; min-height: 0 !important; }
+  .iv-page, .iv-page * { visibility: visible !important; }
   .iv-toolbar { display: none !important; }
   .iv-sheet { position: static !important; width: 100% !important; min-height: 0 !important; margin: 0 !important; box-shadow: none !important;
     border-radius: 0 !important; overflow: visible !important; }
-  .iv-sheet.iv-a4 .iv-frame { min-height: 289mm; }
-  .iv-sheet.iv-a4 .iv-lh-bottom { height: 46px; margin-top: 6px; }
-  .iv-sheet.iv-a4 .iv-lh-bottom .pg, .iv-sheet.iv-a4 .iv-lh-bottom .pb { display: none; }
+  ${compactCss(".iv-sheet.iv-a4")}
+  .iv-sheet.iv-a4 { --iv-frame-h: 274mm; }
+  .iv-sheet.iv-a4.iv-fit { --iv-frame-h: var(--iv-fit-h, 274mm); }
+  .iv-sheet.iv-a4 .iv-lh-bottom .pb { display: none; }
+  .iv-sheet.iv-a4.iv-multi { --iv-frame-h: 0px; }
+  .iv-sheet.iv-a4.iv-multi .iv-frame > tfoot { display: table-row-group; }
   .iv-sheet.iv-receipt { width: 80mm !important; }
   .iv-sheet, .iv-sheet * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
@@ -303,7 +419,6 @@ export function LetterheadBottom({ org }: { org: InvoiceOrganization }) {
         <path d="M0 22 C260 2 520 34 800 8 L800 70 L0 70 Z" fill="url(#iv-nv2)" />
         <path d="M0 16 C260 -4 520 28 800 2 L800 8 C520 34 260 2 0 22 Z" fill="url(#iv-gd2)" />
       </svg>
-      <div className="pg">Page 1 of 1</div>
       <div className="pb">Powered by Code GN</div>
     </div>
   )

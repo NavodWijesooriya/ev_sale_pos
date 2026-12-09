@@ -9,7 +9,7 @@ import { formatLKR } from "@/lib/currency"
 import { extendedWarrantyPrice, saleWarrantyOptions } from "@/lib/validations/new-sale"
 import { downloadDocumentPdf } from "@/lib/download-document-pdf"
 import { DEFAULT_INVOICE_TERMS, type InvoiceOrganization } from "@/lib/invoice-branding"
-import { brandVars, InvoiceStyles, LetterheadBottom, LetterheadFrame, LetterheadTop, letterheadColors } from "@/components/sales/invoice-styles"
+import { brandVars, InvoiceStyles, LetterheadBottom, LetterheadFrame, LetterheadTop, letterheadColors, useA4PrintFit } from "@/components/sales/invoice-styles"
 import { toast } from "sonner"
 import type { PartInvoiceLine } from "@/lib/parts-sale"
 
@@ -137,6 +137,7 @@ function TRow({ label, value, testId, minus, sub }: { label: string; value: numb
 
 export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
   const documentRef = React.useRef<HTMLDivElement>(null)
+  useA4PrintFit(documentRef)
   const [isDownloading, setIsDownloading] = React.useState(false)
   const org = sale.organization
 
@@ -255,7 +256,7 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
     insurancePremium > 0 || thirdPartyInsurance > 0
       ? null
       : sale.insuranceType === "THIRD_PARTY" || sale.insuranceType === "FULL_DEALER"
-        ? `${sale.insuranceType === "THIRD_PARTY" ? "Third-party" : "Full"} insurance arranged with ${sale.insuranceCompany?.name ?? "the insurance company"}${sale.insurancePolicyNo ? ` (policy ${sale.insurancePolicyNo})` : ""} — premium paid directly to the insurer`
+        ? `${sale.insuranceType === "THIRD_PARTY" ? "Third-party" : "Full"} insurance: ${sale.insuranceCompany?.name ?? "insurance company"}${sale.insurancePolicyNo ? ` · policy ${sale.insurancePolicyNo}` : ""} · premium paid directly to the insurer`
         : sale.insuranceType === "CUSTOMER_OWN"
           ? `Customer's own insurance${sale.insurancePolicyNo ? ` (policy ${sale.insurancePolicyNo})` : ""}`
           : null
@@ -554,6 +555,11 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                     </div>
                   )}
                   <p className="small">Received by {sale.soldBy.name || sale.soldBy.email} on {formattedSaleDate}</p>
+                  {insuranceNote && (
+                    <p className="small" data-testid="invoice-insurance-note" style={{ marginTop: "3px" }}>
+                      {insuranceNote}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -589,11 +595,6 @@ export function PrintableInvoice({ sale }: PrintableInvoiceProps) {
                   <span>Balance due</span>
                   <span className="iv-money" data-testid="invoice-balance-due">{formatLKR(balanceDue)}</span>
                 </div>
-                {insuranceNote && (
-                  <p className="small" data-testid="invoice-insurance-note" style={{ padding: "8px 18px", margin: 0 }}>
-                    {insuranceNote}
-                  </p>
-                )}
               </div>
             </div>
 
