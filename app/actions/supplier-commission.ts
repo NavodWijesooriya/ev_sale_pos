@@ -5,6 +5,7 @@
  * of the monthly target was achieved. It is dealership income, so every function here is OWNER ONLY (requireOwner).
  */
 
+import { allLimited } from "@/lib/db-concurrency"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import type { Prisma } from "@prisma/client"
@@ -240,14 +241,14 @@ async function buildStatement(client: Client, organizationId: string, filters: C
   const last = colomboDayRange(lastParsed.year, lastParsed.month + 1, 0).end
 
   const supplierFilter = filters.supplierId?.trim() || undefined
-  const [liveSlabs, suppliers, targets, closedMonths, receipts, unitRows] = await Promise.all([
-    loadSlabs(client, organizationId),
-    client.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    client.supplierMonthlyTarget.findMany({ where: { organizationId, month: { gte: from, lte: to } } }),
-    client.supplierCommissionMonth.findMany({ where: { organizationId, month: { gte: from, lte: to } }, include: { lines: true } }),
-    client.supplierCommissionReceipt.findMany({ where: { organizationId, month: { gte: from, lte: to } }, orderBy: [{ receivedAt: "desc" }, { createdAt: "desc" }] }),
+  const [liveSlabs, suppliers, targets, closedMonths, receipts, unitRows] = await allLimited([
+    () => loadSlabs(client, organizationId),
+    () => client.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => client.supplierMonthlyTarget.findMany({ where: { organizationId, month: { gte: from, lte: to } } }),
+    () => client.supplierCommissionMonth.findMany({ where: { organizationId, month: { gte: from, lte: to } }, include: { lines: true } }),
+    () => client.supplierCommissionReceipt.findMany({ where: { organizationId, month: { gte: from, lte: to } }, orderBy: [{ receivedAt: "desc" }, { createdAt: "desc" }] }),
     // Same count the monthly commission has always used: completed sales of bikes whose GRN came from the supplier.
-    client.$queryRaw<Array<{ supplierId: string; month: string; units: number; cancelled: number }>>`
+    () => client.$queryRaw<Array<{ supplierId: string; month: string; units: number; cancelled: number }>>`
       SELECT g."supplierId", to_char(s."saleDate" + interval '5 hours 30 minutes', 'YYYY-MM') AS "month",
              COUNT(*) FILTER (WHERE s."status" = 'Completed')::int AS "units",
              COUNT(*) FILTER (WHERE s."status" = 'CANCELLED')::int AS "cancelled"
@@ -517,11 +518,11 @@ export async function closeSupplierMonth(month: string) {
 
     const total = await prisma.$transaction(async (tx) => {
       await assertOpen(tx, organizationId, period.key)
-      const [slabs, suppliers, targets, units] = await Promise.all([
-        loadSlabs(tx, organizationId),
-        tx.supplier.findMany({ where: { organizationId }, select: { id: true, name: true } }),
-        tx.supplierMonthlyTarget.findMany({ where: { organizationId, month: period.key } }),
-        unitsBySupplier(tx, organizationId, period.first, period.last),
+      const [slabs, suppliers, targets, units] = await allLimited([
+        () => loadSlabs(tx, organizationId),
+        () => tx.supplier.findMany({ where: { organizationId }, select: { id: true, name: true } }),
+        () => tx.supplierMonthlyTarget.findMany({ where: { organizationId, month: period.key } }),
+        () => unitsBySupplier(tx, organizationId, period.first, period.last),
       ])
       const targetBySupplier = new Map(targets.map((t) => [t.supplierId, t.targetUnits]))
       const lines = suppliers

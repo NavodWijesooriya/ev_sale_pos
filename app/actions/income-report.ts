@@ -14,6 +14,7 @@
  * only: supplier parts have no margin) and service labour income.
  */
 
+import { allLimited } from "@/lib/db-concurrency"
 import { requireOwner } from "@/lib/authorize"
 import { colomboDayRange, colomboMonthKey, parseDateKey } from "@/lib/dates"
 import { prisma } from "@/lib/prisma"
@@ -110,8 +111,8 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
   const branchId = branches.some((b) => b.id === filters.branchId) ? (filters.branchId as string) : ""
   const supplierIncluded = !branchId
 
-  const [sales, supplierMonths, partsCommissionMonths, soldLines, serviceRows] = await Promise.all([
-    prisma.sale.findMany({
+  const [sales, supplierMonths, partsCommissionMonths, soldLines, serviceRows] = await allLimited([
+    () => prisma.sale.findMany({
       where: {
         organizationId,
         ...activeSale,
@@ -133,10 +134,10 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
       },
       orderBy: { saleDate: "desc" },
     }),
-    supplierIncluded ? getSupplierCommissionByMonth(colomboMonthKey(start), colomboMonthKey(end)) : Promise.resolve([]),
-    supplierIncluded ? getPartsCommissionByMonth(colomboMonthKey(start), colomboMonthKey(end)) : Promise.resolve([]),
-    loadSoldLines(prisma, organizationId, { start, end, branchId: branchId || undefined }),
-    loadServiceIncome(prisma, organizationId, { start, end }, branchId || null),
+    () => supplierIncluded ? getSupplierCommissionByMonth(colomboMonthKey(start), colomboMonthKey(end)) : Promise.resolve([]),
+    () => supplierIncluded ? getPartsCommissionByMonth(colomboMonthKey(start), colomboMonthKey(end)) : Promise.resolve([]),
+    () => loadSoldLines(prisma, organizationId, { start, end, branchId: branchId || undefined }),
+    () => loadServiceIncome(prisma, organizationId, { start, end }, branchId || null),
   ])
 
   const monthMap = new Map<string, IncomeMonthRow>()

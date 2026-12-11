@@ -1,3 +1,4 @@
+import { allLimited } from "@/lib/db-concurrency"
 import { connection } from "next/server"
 import { redirect } from "next/navigation"
 import { getPOSInitialData } from "@/app/actions/sales"
@@ -35,11 +36,11 @@ export default async function NewSalePage() {
   // Strip them server-side so they never reach a staff member's browser.
   const canManageCommission = ["OrgAdmin", "SuperAdmin"].includes(session.user.role)
 
-  const [result, financeCompanies, insuranceCompanies, partItems] = await Promise.all([
-    getPOSInitialData(),
-    getFinanceCompanies(),
-    getInsuranceCompanies(),
-    getPosPartItems().catch(() => []),
+  const [result, financeCompanies, insuranceCompanies, partItems] = await allLimited([
+    () => getPOSInitialData(),
+    () => getFinanceCompanies(),
+    () => getInsuranceCompanies(),
+    () => getPosPartItems().catch(() => []),
   ])
 
   if (!result.success) {

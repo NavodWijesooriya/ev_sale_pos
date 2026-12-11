@@ -6,6 +6,7 @@
  * Bounced or Cancelled: every linked payment is voided in the same transaction, so the bikes' balances go back up.
  */
 
+import { allLimited } from "@/lib/db-concurrency"
 import { Prisma } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
@@ -113,8 +114,8 @@ export async function getBikeCheques(filters: BikeChequeFilters = {}): Promise<B
     ...(from || to ? { chequeDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
   }
 
-  const [cheques, suppliers, grouped, open] = await Promise.all([
-    prisma.supplierBikeCheque.findMany({
+  const [cheques, suppliers, grouped, open] = await allLimited([
+    () => prisma.supplierBikeCheque.findMany({
       where,
       orderBy: [{ chequeDate: "asc" }, { createdAt: "desc" }],
       take: 500,
@@ -124,9 +125,9 @@ export async function getBikeCheques(filters: BikeChequeFilters = {}): Promise<B
         events: { orderBy: { createdAt: "asc" } },
       },
     }),
-    prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.supplierBikeCheque.groupBy({ by: ["status"], where: { organizationId, ...visibleTo(user) }, _count: { _all: true } }),
-    prisma.supplierBikeCheque.aggregate({
+    () => prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.supplierBikeCheque.groupBy({ by: ["status"], where: { organizationId, ...visibleTo(user) }, _count: { _all: true } }),
+    () => prisma.supplierBikeCheque.aggregate({
       where: { organizationId, status: { in: ["ISSUED", "PRESENTED"] }, chequeDate: { lte: new Date(`${weekEnd}T00:00:00.000Z`) }, ...visibleTo(user) },
       _count: { _all: true },
       _sum: { amount: true },

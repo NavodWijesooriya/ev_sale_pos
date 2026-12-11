@@ -1,5 +1,6 @@
 "use server"
 
+import { allLimited } from "@/lib/db-concurrency"
 import { randomUUID } from "node:crypto"
 import { revalidatePath } from "next/cache"
 import { Prisma, VehicleStatus } from "@prisma/client"
@@ -59,15 +60,15 @@ export async function getGRNFormOptions() {
   try {
     const { organizationId, user } = await requireOrgUser()
     const own = branchFilter(user).branchId
-    const [suppliers, defaultRmvCharge, branches, models] = await Promise.all([
-      prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-      loadDefaultRmvCharge(prisma, organizationId),
-      prisma.branch.findMany({
+    const [suppliers, defaultRmvCharge, branches, models] = await allLimited([
+      () => prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+      () => loadDefaultRmvCharge(prisma, organizationId),
+      () => prisma.branch.findMany({
         where: { organizationId, ...(own ? { id: own } : {}) },
         select: { id: true, name: true },
         orderBy: { name: "asc" },
       }),
-      prisma.vehicleModel.findMany({
+      () => prisma.vehicleModel.findMany({
         where: { organizationId },
         select: { id: true, brand: true, modelName: true, defaultPrice: true },
         orderBy: [{ brand: "asc" }, { modelName: "asc" }],

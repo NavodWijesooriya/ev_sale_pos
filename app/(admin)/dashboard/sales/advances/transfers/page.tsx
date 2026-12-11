@@ -1,3 +1,4 @@
+import { allLimited } from "@/lib/db-concurrency"
 import { connection } from "next/server"
 import { redirect } from "next/navigation"
 import { ArrowRightLeft } from "lucide-react"
@@ -28,12 +29,12 @@ export default async function AdvanceTransfersPage() {
     redirect("/login?callbackUrl=/dashboard/sales/advances/transfers")
   }
 
-  const [{ customers, vehicles }, allAdvances, history, stock, formOptions] = await Promise.all([
-    getAdvanceTransferOptions(),
-    getAdvancePayments(),
-    getAdvanceTransferHistory(),
-    getAvailableVehicles(),
-    getAdvancePaymentFormOptions(),
+  const [{ customers, vehicles }, allAdvances, history, stock, formOptions] = await allLimited([
+    () => getAdvanceTransferOptions(),
+    () => getAdvancePayments(),
+    () => getAdvanceTransferHistory(),
+    () => getAvailableVehicles(),
+    () => getAdvancePaymentFormOptions(),
   ])
   const advances: PendingAdvanceTransferRecord[] = allAdvances
     .filter((advance) => advance.status === "PENDING")

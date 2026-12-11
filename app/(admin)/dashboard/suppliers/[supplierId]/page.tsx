@@ -31,7 +31,7 @@ export default async function SupplierDetailPage({ params }: { params: Promise<{
 
   const canPay = hasPermission(user, "MANAGE_SUPPLIER_PAYMENTS")
   const [overview, ledger] = canPay
-    ? await Promise.all([getSupplierBikeOverview({ status: "OUTSTANDING", supplierId: supplier.id }), getSupplierLedger({ supplierId: supplier.id })])
+    ? await Promise.all([getSupplierBikeOverview({ status: "OUTSTANDING", supplierId: supplier.id, scopeSupplierId: supplier.id }), getSupplierLedger({ supplierId: supplier.id })])
     : [null, null]
 
   return (

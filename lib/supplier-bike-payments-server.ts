@@ -1,4 +1,6 @@
 import { Prisma } from "@prisma/client"
+import { unstable_cache } from "next/cache"
+import { createLimiter, type Limiter } from "@/lib/db-concurrency"
 import { colomboDayRange, colomboMonthKey, parseDateKey } from "@/lib/dates"
 import { DO_STAGE_SHORT, effectiveDoStage } from "@/lib/documents"
 import { branchFilter, hasPermission, isOwner, type PermissionSubject } from "@/lib/permissions"
@@ -22,6 +24,36 @@ type Client = Prisma.TransactionClient | typeof prisma
 
 export const SUPPLIER_BIKE_PAGE_SIZE = 50
 const EXPORT_LIMIT = 20000
+
+interface Lookups {
+  suppliers: Array<{ id: string; name: string }>
+  models: Array<{ id: string; name: string }>
+  defaultRmvCharge: number
+}
+
+/**
+ * Supplier list, catalogue models and the default RMV charge in ONE query, cached per organization for a short time:
+ * they rarely change, and every page load used to run three queries for them. (A new supplier or model can take up to
+ * LOOKUP_REVALIDATE_SECONDS to show up in the dropdowns.)
+ */
+const LOOKUP_REVALIDATE_SECONDS = 30
+function loadLookups(organizationId: string): Promise<Lookups> {
+  return unstable_cache(
+    async (): Promise<Lookups> => {
+      const rows = await prisma.$queryRaw<Array<{ suppliers: Lookups["suppliers"]; models: Lookups["models"]; rmv: number | null }>>`
+        SELECT
+          (SELECT COALESCE(json_agg(json_build_object('id', x."id", 'name', x."name") ORDER BY x."name"), '[]'::json)
+             FROM "Supplier" x WHERE x."organizationId" = ${organizationId}) AS "suppliers",
+          (SELECT COALESCE(json_agg(json_build_object('id', m."id", 'name', m."brand" || ' ' || m."modelName") ORDER BY m."brand", m."modelName"), '[]'::json)
+             FROM "VehicleModel" m WHERE m."organizationId" = ${organizationId}) AS "models",
+          (SELECT cs."supplierRmvCharge" FROM "CommissionSettings" cs WHERE cs."organizationId" = ${organizationId}) AS "rmv"`
+      const row = rows[0]
+      return { suppliers: row?.suppliers ?? [], models: row?.models ?? [], defaultRmvCharge: row?.rmv ?? 0 }
+    },
+    ["supplier-bike-lookups", organizationId],
+    { revalidate: LOOKUP_REVALIDATE_SECONDS },
+  )()
+}
 
 export async function loadDefaultRmvCharge(client: Client, organizationId: string): Promise<number> {
   const settings = await client.commissionSettings.findUnique({
@@ -70,20 +102,20 @@ interface CommissionData {
  * Inputs for the supplier commission per bike. A handful of small aggregate queries, run in parallel with the page.
  * OWNER ONLY: callers must check before using it.
  */
-async function loadCommissionData(client: Client, organizationId: string): Promise<CommissionData> {
+async function loadCommissionData(client: Client, organizationId: string, limit: Limiter): Promise<CommissionData> {
   const [closedMonths, targets, slabRows, unitRows] = await Promise.all([
-    client.supplierCommissionMonth.findMany({ where: { organizationId }, include: { lines: true } }),
-    client.supplierMonthlyTarget.findMany({ where: { organizationId } }),
-    client.supplierCommissionSlab.findMany({ where: { organizationId }, orderBy: { fromPercent: "asc" } }),
+    limit(() => client.supplierCommissionMonth.findMany({ where: { organizationId }, include: { lines: true } })),
+    limit(() => client.supplierMonthlyTarget.findMany({ where: { organizationId } })),
+    limit(() => client.supplierCommissionSlab.findMany({ where: { organizationId }, orderBy: { fromPercent: "asc" } })),
     // Same count the monthly commission report uses: completed sales of bikes whose GRN came from the supplier (Colombo month).
-    client.$queryRaw<Array<{ supplierId: string; month: string; units: number }>>`
+    limit(() => client.$queryRaw<Array<{ supplierId: string; month: string; units: number }>>`
       SELECT g."supplierId", to_char(s."saleDate" + interval '5 hours 30 minutes', 'YYYY-MM') AS "month", COUNT(*)::int AS "units"
       FROM "SaleItem" si
       JOIN "Sale" s ON s."id" = si."saleId"
       JOIN "Vehicle" v ON v."id" = si."vehicleId"
       JOIN "GRN" g ON g."id" = v."grnId"
       WHERE s."organizationId" = ${organizationId} AND s."status" = 'Completed' AND g."supplierId" IS NOT NULL
-      GROUP BY 1, 2`,
+      GROUP BY 1, 2`),
   ])
   const closed = new Map<string, Map<string, number>>()
   for (const month of closedMonths) closed.set(month.month, new Map(month.lines.map((l) => [l.supplierId, l.amountPerUnit])))
@@ -119,6 +151,7 @@ function baseSql(user: User, filters: SupplierBikeFilters) {
   const branchId = branchFilter(user).branchId
   if (branchId) where.push(Prisma.sql`g."branchId" = ${branchId}`)
   if (filters.supplierId) where.push(Prisma.sql`p."supplierId" = ${filters.supplierId}`)
+  if (filters.modelId) where.push(Prisma.sql`v."vehicleModelId" = ${filters.modelId}`)
   const grnFrom = dayStart(filters.grnFrom)
   const grnTo = dayEnd(filters.grnTo)
   if (grnFrom) where.push(Prisma.sql`g."date" >= ${grnFrom}`)
@@ -126,7 +159,13 @@ function baseSql(user: User, filters: SupplierBikeFilters) {
   const search = filters.search?.trim()
   if (search) {
     const like = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
-    where.push(Prisma.sql`(v."chassisNumber" ILIKE ${like} OR v."motorNumber" ILIKE ${like} OR v."unitGrnNumber" ILIKE ${like})`)
+    // Chassis, engine / motor no., model ("Ather 450"), colour, GRN no. and invoice no.
+    where.push(Prisma.sql`(
+      v."chassisNumber" ILIKE ${like} OR v."motorNumber" ILIKE ${like} OR v."unitGrnNumber" ILIKE ${like}
+      OR (vm."brand" || ' ' || vm."modelName") ILIKE ${like} OR v."color" ILIKE ${like}
+      OR g."grnNumber" ILIKE ${like}
+      OR s."invoiceNumber" ILIKE ${like}
+    )`)
   }
   const saleFrom = dayStart(filters.saleFrom)
   const saleTo = dayEnd(filters.saleTo)
@@ -150,7 +189,7 @@ function baseSql(user: User, filters: SupplierBikeFilters) {
              (p."unitPrice" + p."rmvCharge") AS "total",
              COALESCE((SELECT SUM(pay."amount") FROM "SupplierBikePayment" pay WHERE pay."payableId" = p."id" AND pay."status" = 'ACTIVE'), 0) AS "paid",
              g."grnNumber", g."date" AS "grnDate", sup."name" AS "supplierName",
-             v."chassisNumber", v."motorNumber", vm."brand", vm."modelName",
+             v."chassisNumber", v."motorNumber", v."color", vm."brand", vm."modelName",
              s."id" AS "saleId", s."invoiceNumber", s."saleDate", s."soldPrice", s."paymentType", s."doStatus", s."doAmount", s."financeStatus",
              EXISTS (SELECT 1 FROM "Sale" c WHERE c."vehicleId" = p."vehicleId" AND c."status" = ${CANCELLED_SALE_STATUS}) AS "hadCancelled",
              (SELECT ch."status"::text FROM "SupplierBikePayment" pv JOIN "SupplierBikeCheque" ch ON ch."id" = pv."chequeId"
@@ -180,6 +219,18 @@ function statusSql(filter: StatusFilter | undefined): Prisma.Sql {
   if (f === "ALL") return Prisma.sql`TRUE`
   if (f === "OUTSTANDING") return Prisma.sql`b."pstatus" IN (${Prisma.join(OUTSTANDING_STATUSES)})`
   return Prisma.sql`b."pstatus" = ${f}`
+}
+
+interface StatRow {
+  dueNow: number | null
+  dueNowCount: number
+  notYet: number | null
+  notYetCount: number
+  balance: number | null
+  total: number
+  filteredBalance: number | null
+  paidMonth: number | null
+  supplierTotals: Array<{ supplierId: string | null; supplierName: string | null; bikes: number; bikesSold: number; due: number | null; paid: number | null; balance: number | null }>
 }
 
 interface BaseRow {
@@ -227,6 +278,8 @@ export async function loadSupplierBikeOverview(
   const organizationId = user.organizationId
 
   const base = baseSql(user, filters)
+  // The summary cards are org-wide: only the branch (and a page fixed to one supplier) scope them, never the table filters.
+  const summaryBase = baseSql(user, { supplierId: filters.scopeSupplierId })
   const statusCond = statusSql(filters.status)
   const pageSize = options.all ? EXPORT_LIMIT : SUPPLIER_BIKE_PAGE_SIZE
   const page = options.all ? 0 : Math.max(0, Math.floor(options.page ?? filters.page ?? 0))
@@ -254,41 +307,57 @@ export async function loadSupplierBikeOverview(
         FROM "SupplierBikePayment" pay LEFT JOIN "SupplierBikeCheque" chq ON chq."id" = pay."chequeId"
         WHERE pay."payableId" = t."id"), '[]'::json)`
 
-  // ONE round trip: the page (with each bike's payments, sale, DO and cancelled-sale flag), the totals, the supplier list and,
-  // for the owner, the commission inputs all run in parallel. Nothing is loaded row by row.
-  const [pageRows, summaryRows, totalsRows, paidMonthRows, suppliers, defaultRmvCharge, commissionData] = await Promise.all([
-    prisma.$queryRaw<BaseRow[]>`
+  // Few, light round trips: the production pool is tiny (connection_limit=3), so at most 2 queries run at once per request.
+  //  - the page (with each bike's payments, sale, DO and cancelled-sale flag)
+  //  - ONE statistics query: summary cards (org-wide), filtered count + balance, per-supplier totals, paid this month
+  //  - suppliers + models + default RMV: one cached query (rarely changes)
+  //  - owner only: the commission inputs
+  const limit = createLimiter()
+  const [pageRows, statRows, lookups, commissionData] = await Promise.all([
+    limit(
+      () => prisma.$queryRaw<BaseRow[]>`
       WITH b AS (${base})
       SELECT t.*, ${paymentsSql} AS "payments"
-      FROM (SELECT b.* FROM b WHERE ${statusCond} ORDER BY b."grnDate" DESC, b."id" LIMIT ${pageSize} OFFSET ${page * pageSize}) t
-      ORDER BY t."grnDate" DESC, t."id"`,
-    prisma.$queryRaw<Array<{ total: number; dueNow: number | null; dueNowCount: number; notYet: number | null; notYetCount: number; balance: number | null }>>`
-      WITH b AS (${base})
-      SELECT COUNT(*)::int AS "total",
-        SUM(CASE WHEN b."saleId" IS NOT NULL AND b."total" - b."paid" > 0.005 THEN b."total" - b."paid" ELSE 0 END) AS "dueNow",
-        COUNT(*) FILTER (WHERE b."saleId" IS NOT NULL AND b."total" - b."paid" > 0.005)::int AS "dueNowCount",
-        SUM(CASE WHEN b."saleId" IS NULL THEN b."total" ELSE 0 END) AS "notYet",
-        COUNT(*) FILTER (WHERE b."saleId" IS NULL)::int AS "notYetCount",
-        SUM(b."total" - b."paid") AS "balance"
-      FROM b WHERE ${statusCond}`,
-    prisma.$queryRaw<Array<{ supplierId: string | null; supplierName: string | null; bikes: number; bikesSold: number; due: number | null; paid: number | null; balance: number | null }>>`
-      WITH b AS (${base})
-      SELECT b."supplierId", MAX(b."supplierName") AS "supplierName", COUNT(*)::int AS "bikes",
-        COUNT(*) FILTER (WHERE b."saleId" IS NOT NULL)::int AS "bikesSold",
-        SUM(CASE WHEN b."saleId" IS NOT NULL AND b."total" - b."paid" > 0.005 THEN b."total" - b."paid" ELSE 0 END) AS "due",
-        SUM(b."paid") AS "paid", SUM(b."total" - b."paid") AS "balance"
-      FROM b WHERE ${statusCond} GROUP BY b."supplierId"`,
-    prisma.$queryRaw<Array<{ sum: number | null }>>`
-      WITH b AS (${base})
-      SELECT SUM(pay."amount") AS "sum" FROM "SupplierBikePayment" pay
-      WHERE pay."status" = 'ACTIVE' AND pay."paymentDate" >= ${monthStart} AND pay."paymentDate" <= ${monthEnd}
-        AND pay."payableId" IN (SELECT b."id" FROM b WHERE ${statusCond})`,
-    prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    loadDefaultRmvCharge(prisma, organizationId),
-    showCommission ? loadCommissionData(prisma, organizationId) : Promise.resolve(null),
+      FROM (SELECT b.* FROM b WHERE ${statusCond} ORDER BY b."saleDate" ASC NULLS LAST, b."grnDate" ASC, b."id" LIMIT ${pageSize} OFFSET ${page * pageSize}) t
+      ORDER BY t."saleDate" ASC NULLS LAST, t."grnDate" ASC, t."id"`,
+    ),
+    limit(
+      () => prisma.$queryRaw<StatRow[]>`
+      WITH s AS (${summaryBase}),
+      f AS (SELECT b.* FROM (${base}) b WHERE ${statusCond})
+      SELECT sm.*, fl."total", fl."filteredBalance", pm."paidMonth", st."supplierTotals"
+      FROM (
+        SELECT
+          SUM(CASE WHEN s."saleId" IS NOT NULL AND s."total" - s."paid" > 0.005 THEN s."total" - s."paid" ELSE 0 END) AS "dueNow",
+          COUNT(*) FILTER (WHERE s."saleId" IS NOT NULL AND s."total" - s."paid" > 0.005)::int AS "dueNowCount",
+          SUM(CASE WHEN s."saleId" IS NULL THEN s."total" ELSE 0 END) AS "notYet",
+          COUNT(*) FILTER (WHERE s."saleId" IS NULL)::int AS "notYetCount",
+          SUM(s."total" - s."paid") AS "balance"
+        FROM s
+      ) sm,
+      (SELECT COUNT(*)::int AS "total", SUM(f."total" - f."paid") AS "filteredBalance" FROM f) fl,
+      (
+        SELECT SUM(pay."amount") AS "paidMonth" FROM "SupplierBikePayment" pay
+        WHERE pay."status" = 'ACTIVE' AND pay."paymentDate" >= ${monthStart} AND pay."paymentDate" <= ${monthEnd}
+          AND pay."payableId" IN (SELECT s."id" FROM s)
+      ) pm,
+      (
+        SELECT COALESCE(json_agg(t), '[]'::json) AS "supplierTotals" FROM (
+          SELECT f."supplierId", MAX(f."supplierName") AS "supplierName", COUNT(*)::int AS "bikes",
+            COUNT(*) FILTER (WHERE f."saleId" IS NOT NULL)::int AS "bikesSold",
+            SUM(CASE WHEN f."saleId" IS NOT NULL AND f."total" - f."paid" > 0.005 THEN f."total" - f."paid" ELSE 0 END) AS "due",
+            SUM(f."paid") AS "paid", SUM(f."total" - f."paid") AS "balance"
+          FROM f GROUP BY f."supplierId"
+        ) t
+      ) st`,
+    ),
+    limit(() => loadLookups(organizationId)),
+    // Owner only. Its small queries share the same limiter (it is not itself wrapped in `limit`).
+    showCommission ? loadCommissionData(prisma, organizationId, limit) : Promise.resolve(null),
     // Safety net only (new GRNs create their own payables); it never delays the page.
-    ensureBikePayables(prisma, organizationId).catch((error) => console.error("ensureBikePayables error:", error)),
+    limit(() => ensureBikePayables(prisma, organizationId)).catch((error) => console.error("ensureBikePayables error:", error)),
   ])
+  const { suppliers, models, defaultRmvCharge } = lookups
 
   const commissionFor = (supplierId: string | null, saleDate: Date | null) =>
     commissionData && supplierId && saleDate ? commissionPerUnit(commissionData, supplierId, colomboMonthKey(saleDate)) : null
@@ -332,16 +401,16 @@ export async function loadSupplierBikeOverview(
     }
   })
 
-  const s = summaryRows[0]
+  const s = statRows[0]
   const summary: SupplierBikeSummary = {
     dueNow: round2(s?.dueNow ?? 0),
     dueNowCount: s?.dueNowCount ?? 0,
     notYetDue: round2(s?.notYet ?? 0),
     notYetDueCount: s?.notYetCount ?? 0,
-    paidThisMonth: round2(paidMonthRows[0]?.sum ?? 0),
+    paidThisMonth: round2(s?.paidMonth ?? 0),
     totalBalance: round2(s?.balance ?? 0),
   }
-  const supplierTotals: SupplierBikeTotals[] = totalsRows
+  const supplierTotals: SupplierBikeTotals[] = (s?.supplierTotals ?? [])
     .map((t) => ({
       supplierId: t.supplierId,
       supplierName: t.supplierName ?? "No supplier set",
@@ -362,6 +431,8 @@ export async function loadSupplierBikeOverview(
     canSeeCommission: showCommission,
     canEditSoldPrice: isOwner(user),
     canSeeDoAmount: showDo,
+    models,
+    filteredBalance: round2(s?.filteredBalance ?? 0),
     total: s?.total ?? 0,
     page,
     pageSize,

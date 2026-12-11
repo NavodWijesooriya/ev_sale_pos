@@ -1,5 +1,6 @@
 "use server"
 
+import { allLimited } from "@/lib/db-concurrency"
 import { activeSale } from "@/lib/sale-status"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
@@ -393,17 +394,17 @@ export async function getPayrollSummary(month?: string): Promise<PayrollSummary>
   const owner = await requireOwner()
   const period = resolveMonth(month)
 
-  const [users, compensations, commissions, salesCounts] = await Promise.all([
-    prisma.user.findMany({
+  const [users, compensations, commissions, salesCounts] = await allLimited([
+    () => prisma.user.findMany({
       where: { organizationId: owner.organizationId },
       select: { id: true, name: true, role: true, isActive: true },
       orderBy: { name: "asc" },
     }),
-    prisma.staffCompensation.findMany({
+    () => prisma.staffCompensation.findMany({
       where: { organizationId: owner.organizationId, effectiveFrom: { lte: period.last } },
       orderBy: { effectiveFrom: "desc" },
     }),
-    prisma.staffSaleCommission.findMany({
+    () => prisma.staffSaleCommission.findMany({
       where: {
         organizationId: owner.organizationId,
         status: "ACTIVE",
@@ -412,7 +413,7 @@ export async function getPayrollSummary(month?: string): Promise<PayrollSummary>
       },
       select: { userId: true, saleCommission: true, financeCommission: true },
     }),
-    prisma.sale.groupBy({
+    () => prisma.sale.groupBy({
       by: ["userId"],
       where: { organizationId: owner.organizationId, ...activeSale, saleDate: { gte: period.first, lte: period.last } },
       _count: { _all: true },

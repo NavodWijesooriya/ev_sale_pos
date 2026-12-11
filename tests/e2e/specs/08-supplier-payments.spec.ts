@@ -43,7 +43,7 @@ test.describe.serial("supplier payments (per bike)", () => {
     // Paid bikes leave the default "Due" view.
     await page.goto(PAYMENTS_URL)
     await page.locator("#f-search").fill(B.full.chassis)
-    await expect(page.getByText("No bikes match these filters.")).toBeVisible({ timeout: 60_000 })
+    await expect(page.getByText("No bikes match these filters")).toBeVisible({ timeout: 60_000 })
     await close()
   })
 
@@ -279,7 +279,7 @@ test.describe.serial("supplier payments (per bike)", () => {
     await expect(other.page.getByRole("heading", { name: "Supplier Payments" })).toBeVisible({ timeout: 60_000 })
     await other.page.locator("#f-status").selectOption("ALL")
     await other.page.locator("#f-search").fill("E2E-SB-")
-    await expect(other.page.getByText("No bikes match these filters.")).toBeVisible({ timeout: 60_000 })
+    await expect(other.page.getByText("No bikes match these filters")).toBeVisible({ timeout: 60_000 })
     await expect(other.page.getByText(fx.supplier.name)).toHaveCount(0)
 
     // Our supplier's page is not available to them, and a hand-made payment of our bike is refused.

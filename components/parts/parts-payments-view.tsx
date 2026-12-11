@@ -22,6 +22,8 @@ function StatusBadge({ status }: { status: PartsPayableRow["status"] }) {
   return <Badge variant="secondary">{label}</Badge>
 }
 
+const PARTS_FILTERS_KEY = "parts-supplier-payments-filters"
+
 export function PartsPaymentsView({ initial }: { initial: PartsPayablesOverview }) {
   const [data, setData] = React.useState(initial)
   const [supplierId, setSupplierId] = React.useState("")
@@ -42,6 +44,41 @@ export function PartsPaymentsView({ initial }: { initial: PartsPayablesOverview 
   const [busy, setBusy] = React.useState(false)
   const [voiding, setVoiding] = React.useState<{ id: string; label: string } | null>(null)
   const [reason, setReason] = React.useState("")
+
+  // Last filters are remembered for the browser session; "Reset filters" returns to the default (open GRNs, no dates).
+  const restored = React.useRef(false)
+  React.useEffect(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem(PARTS_FILTERS_KEY) ?? "null") as Record<string, string> | null
+      if (saved) {
+        setSupplierId(saved.supplierId ?? "")
+        setType((saved.type ?? "") as typeof type)
+        setStatus((saved.status ?? "OPEN") as typeof status)
+        setFrom(saved.from ?? "")
+        setTo(saved.to ?? "")
+      }
+    } catch {
+      // storage unavailable: default view
+    }
+    restored.current = true
+  }, [])
+  React.useEffect(() => {
+    if (!restored.current) return
+    try {
+      window.sessionStorage.setItem(PARTS_FILTERS_KEY, JSON.stringify({ supplierId, type, status, from, to }))
+    } catch {
+      // ignore
+    }
+  }, [supplierId, type, status, from, to])
+  const isDefault = !supplierId && !type && status === "OPEN" && !from && !to
+  function resetFilters() {
+    setSupplierId("")
+    setType("")
+    setStatus("OPEN")
+    setFrom("")
+    setTo("")
+    setSelected({})
+  }
 
   React.useEffect(() => {
     let cancelled = false
@@ -161,6 +198,7 @@ export function PartsPaymentsView({ initial }: { initial: PartsPayablesOverview 
           </div>
           <div className="space-y-1"><Label htmlFor="pp-from" className="text-xs">GRN from</Label><Input id="pp-from" type="date" className="w-40" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
           <div className="space-y-1"><Label htmlFor="pp-to" className="text-xs">GRN to</Label><Input id="pp-to" type="date" className="w-40" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+          <Button type="button" variant="outline" onClick={resetFilters} disabled={isDefault}>Reset filters</Button>
           {loading && <LoaderCircle className="mb-2 size-4 animate-spin text-muted-foreground" />}
           <div className="ml-auto">
             <Button disabled={selectedRows.length === 0} onClick={() => setPaying(true)} data-testid="pay-selected">Pay selected ({selectedRows.length})</Button>
@@ -179,7 +217,7 @@ export function PartsPaymentsView({ initial }: { initial: PartsPayablesOverview 
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.rows.length === 0 && <TableRow><TableCell colSpan={11} className="py-8 text-center text-muted-foreground">No credit GRNs match.</TableCell></TableRow>}
+              {data.rows.length === 0 && <TableRow><TableCell colSpan={11} className="py-8 text-center text-muted-foreground"><div className="space-y-3"><p>No credit GRNs match these filters</p><Button type="button" size="sm" variant="outline" onClick={resetFilters}>Reset filters</Button></div></TableCell></TableRow>}
               {data.rows.map((r) => (
                 <React.Fragment key={r.grnId}>
                   <TableRow data-testid="payable-row">
