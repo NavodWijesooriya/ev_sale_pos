@@ -352,7 +352,7 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
               </div>
               <div className="space-y-2">
                 <Label htmlFor="f-models">Compatible bike models (optional)</Label>
-                <Input id="f-models" placeholder="e.g. Yadea G5, NIU NQi" value={form.compatibleModels} onChange={(e) => setForm({ ...form, compatibleModels: e.target.value })} maxLength={300} />
+                <Input id="f-models" placeholder="e.g. Ather 450" value={form.compatibleModels} onChange={(e) => setForm({ ...form, compatibleModels: e.target.value })} maxLength={300} />
               </div>
               <div className="grid gap-4 sm:grid-cols-4">
                 <div className="space-y-2">
