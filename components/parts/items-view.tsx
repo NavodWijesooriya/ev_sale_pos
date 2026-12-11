@@ -379,9 +379,6 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
               </div>
               <div className="space-y-2">
                 <Label htmlFor="f-models">Compatible bike models (optional)</Label>
-<<<<<<< HEAD
-                <Input id="f-models" placeholder="e.g. Ather 450" value={form.compatibleModels} onChange={(e) => setForm({ ...form, compatibleModels: e.target.value })} maxLength={300} />
-=======
                 <CompatibleModelsSelect
                   id="f-models"
                   models={data.models}
@@ -390,7 +387,6 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
                   legacy={form.legacyModels}
                   onLegacyChange={(legacyModels) => setForm({ ...form, legacyModels })}
                 />
->>>>>>> 6f5a84cf3b8dd75afc9f96de7ea162dfbb49ca02
               </div>
               <div className="grid gap-4 sm:grid-cols-4">
                 <div className="space-y-2">
