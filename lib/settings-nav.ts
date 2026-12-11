@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Users,
   Wallet,
+  Receipt,
   type LucideIcon,
 } from "lucide-react"
 import { hasPermission, isOwner, type PermissionSubject } from "@/lib/permissions"
@@ -35,6 +36,7 @@ export type SettingsKey =
   | "commissions"
   | "supplier-commission"
   | "free-items"
+  | "expense-categories"
   | "parts"
   | "branches"
   | "vehicle-models"
@@ -125,6 +127,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         href: "/dashboard/settings/parts",
         icon: PackageSearch,
         description: "Default credit days and margin for spare parts and accessories bought from suppliers.",
+        canAccess: ownerOnly,
+      },
+      {
+        key: "expense-categories",
+        title: "Expense Categories",
+        href: "/dashboard/settings/expense-categories",
+        icon: Receipt,
+        description: "The categories used when recording expenses (rent, electricity, ...). Owner only.",
         canAccess: ownerOnly,
       },
       {

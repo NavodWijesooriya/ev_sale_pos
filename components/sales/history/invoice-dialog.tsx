@@ -43,7 +43,7 @@ export interface SalesHistoryInvoice {
       chassisNumber: string
       batterySerialNumber?: string | null
       unitGrnNumber?: string | null
-      vehicleModel: { brand: string; modelName: string }
+      vehicleModel: { id?: string; brand: string; modelName: string }
     }
   }>
 }

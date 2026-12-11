@@ -23,6 +23,7 @@ import {
   Calendar,
   ClipboardList,
   BarChart3,
+  Bike,
 } from "lucide-react"
 import {
   type UnifiedReportsData,
@@ -38,6 +39,7 @@ import { CommissionsTab } from "./commissions-tab"
 import { AdvancesReportTab } from "./advances-report-tab"
 import { ServicePartsReportTab } from "./service-parts-report-tab"
 import { GRNBatchReportTab } from "./grn-batch-report-tab"
+import { ModelSalesReport } from "./model-sales-report"
 
 interface AdvancedReportsDashboardProps {
   initialData: UnifiedReportsData
@@ -128,7 +130,7 @@ export function AdvancedReportsDashboard({ initialData }: AdvancedReportsDashboa
 
         {/* Unified 6-Tab Interface (Requirement 5) */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
-          <TabsList className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 w-full h-auto bg-muted/70 border rounded-2xl p-1 gap-1">
+          <TabsList className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 w-full h-auto bg-muted/70 border rounded-2xl p-1 gap-1">
             {/* Tab 1: Overview */}
             <TabsTrigger
               value="overview"
@@ -200,6 +202,15 @@ export function AdvancedReportsDashboard({ initialData }: AdvancedReportsDashboa
                 {data.grnBatches.kpis.totalBatchesCount}
               </Badge>
             </TabsTrigger>
+
+            {/* Tab 7: Sales by model */}
+            <TabsTrigger
+              value="models"
+              className="gap-1.5 text-xs font-bold rounded-xl py-2 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs"
+            >
+              <Bike className="size-3.5 text-rose-600" />
+              <span>Sales by Model</span>
+            </TabsTrigger>
           </TabsList>
 
           {/* ============================================================== */}
@@ -249,6 +260,11 @@ export function AdvancedReportsDashboard({ initialData }: AdvancedReportsDashboa
           {/* ============================================================== */}
           <TabsContent value="grn" className="m-0 focus-visible:outline-none">
             <GRNBatchReportTab data={data.grnBatches} />
+          </TabsContent>
+
+          {/* Sales by model loads its own data, only when its tab is opened. */}
+          <TabsContent value="models" className="m-0 focus-visible:outline-none">
+            {activeTab === "models" && <ModelSalesReport />}
           </TabsContent>
         </Tabs>
       </div>

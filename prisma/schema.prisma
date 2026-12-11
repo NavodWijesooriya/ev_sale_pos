@@ -118,6 +118,10 @@ model Organization {
   partSaleAllocations        PartSaleAllocation[]
   partsCommissionReceipts    PartsCommissionReceipt[]
   storefrontSettings         StorefrontSettings?
+  expenseCategories          ExpenseCategory[]
+  expenses                   Expense[]
+  recurringExpenses          RecurringExpense[]
+  otherIncomes               OtherIncome[]
 }
 
 /// What the dealership's public website shows (hero slides, "why us", accent colour ...). One row per dealership.
@@ -2169,4 +2173,103 @@ model PartsCommissionReceipt {
 
   @@index([organizationId, month, status])
   @@index([organizationId, supplierId, month])
+}
+
+// ---------------------------------------------------------------------------------------------
+// Expenses and Profit & Loss (owner only). Expenses are the dealership's running costs (rent, electricity ...).
+// Salaries / staff commission (payroll) and GRN transport costs are NOT entered here: the Profit & Loss report reads
+// them from where they already live. A voided expense stays in the table (status VOIDED) and counts nowhere.
+// ---------------------------------------------------------------------------------------------
+
+model ExpenseCategory {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  isActive       Boolean      @default(true)
+  sortOrder      Int          @default(0)
+  createdAt      DateTime     @default(now())
+
+  expenses          Expense[]
+  recurringExpenses RecurringExpense[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId, isActive])
+}
+
+model Expense {
+  id             String          @id @default(uuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branchId       String? // null = shared by all branches
+  branchName     String?
+  categoryId     String
+  category       ExpenseCategory @relation(fields: [categoryId], references: [id])
+  categoryName   String // kept as it was when recorded
+  expenseDate    DateTime
+  description    String
+  amount         Float
+  paymentMethod  String // CASH, BANK or CHEQUE
+  reference      String?
+  paidTo         String?
+  receiptPath    String? // private storage path (private-documents bucket)
+  // Set when this payment was recorded from the "Due this month" list.
+  recurringId    String?
+  recurringMonth String? // "YYYY-MM" the recurring payment covers
+  status         String          @default("ACTIVE") // ACTIVE or VOIDED
+  editReason     String?
+  voidedAt       DateTime?
+  voidedById     String?
+  voidedByName   String?
+  voidReason     String?
+  recordedById   String?
+  recordedByName String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @default(now()) @updatedAt
+
+  @@index([organizationId, expenseDate, status])
+  @@index([organizationId, categoryId])
+  @@index([organizationId, recurringId, recurringMonth])
+}
+
+/// A cost that repeats every month (e.g. rent). It never creates payments by itself: it only shows in "Due this month"
+/// until the owner records the payment.
+model RecurringExpense {
+  id             String          @id @default(uuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branchId       String?
+  branchName     String?
+  categoryId     String
+  category       ExpenseCategory @relation(fields: [categoryId], references: [id])
+  description    String
+  amount         Float
+  paymentMethod  String          @default("BANK")
+  paidTo         String?
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+
+  @@index([organizationId, isActive])
+}
+
+/// Income that does not come from sales or commissions (interest, scrap, rent received ...), entered by hand for the P&L.
+model OtherIncome {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branchId       String?
+  branchName     String?
+  incomeDate     DateTime
+  description    String
+  amount         Float
+  reference      String?
+  status         String       @default("ACTIVE") // ACTIVE or VOIDED
+  voidedAt       DateTime?
+  voidedByName   String?
+  voidReason     String?
+  recordedById   String?
+  recordedByName String?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, incomeDate, status])
 }

@@ -104,6 +104,14 @@ export type AuditAction =
   | "PARTS_COMMISSION_RECEIPT_EDITED"
   | "PARTS_COMMISSION_RECEIPT_VOIDED"
   | "SALE_PARTS_RETURNED"
+  | "EXPENSE_RECORDED"
+  | "EXPENSE_EDITED"
+  | "EXPENSE_VOIDED"
+  | "EXPENSE_RECEIPT_CHANGED"
+  | "EXPENSE_CATEGORIES_CHANGED"
+  | "RECURRING_EXPENSE_SAVED"
+  | "OTHER_INCOME_RECORDED"
+  | "OTHER_INCOME_VOIDED"
 
 export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   SALE_CREATED: "Sale created",
@@ -206,6 +214,14 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   PARTS_COMMISSION_RECEIPT_EDITED: "Supplier parts commission receipt edited",
   PARTS_COMMISSION_RECEIPT_VOIDED: "Supplier parts commission receipt voided",
   SALE_PARTS_RETURNED: "Parts on a cancelled sale returned to stock",
+  EXPENSE_RECORDED: "Expense recorded",
+  EXPENSE_EDITED: "Expense edited",
+  EXPENSE_VOIDED: "Expense voided",
+  EXPENSE_RECEIPT_CHANGED: "Expense receipt uploaded / removed",
+  EXPENSE_CATEGORIES_CHANGED: "Expense categories changed",
+  RECURRING_EXPENSE_SAVED: "Recurring expense added / changed",
+  OTHER_INCOME_RECORDED: "Other income recorded",
+  OTHER_INCOME_VOIDED: "Other income voided",
 }
 
 export interface AuditActor {

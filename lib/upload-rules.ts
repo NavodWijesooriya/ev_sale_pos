@@ -22,16 +22,18 @@ export const IMAGE_MIME_TYPES: Record<string, string> = {
 
 export const DOCUMENT_MIME_TYPES: Record<string, string> = { ...IMAGE_MIME_TYPES, "application/pdf": "pdf" }
 
-export type UploadKind = "public-image" | "do-scan"
+export type UploadKind = "public-image" | "do-scan" | "expense-receipt"
 
 /** What a public image is for; becomes the <type> segment of the storage path. */
 export const PUBLIC_MEDIA_TYPES = ["vehicle-model", "branding", "website", "part-item"] as const
 export type PublicMediaType = (typeof PUBLIC_MEDIA_TYPES)[number]
 
 export const DO_SCAN_TYPE = "delivery-order"
+/** Receipt photo / PDF of an expense (private bucket, owner only). */
+export const EXPENSE_RECEIPT_TYPE = "expense-receipt"
 
 export function allowedMimeTypes(kind: UploadKind): Record<string, string> {
-  return kind === "do-scan" ? DOCUMENT_MIME_TYPES : IMAGE_MIME_TYPES
+  return kind === "public-image" ? IMAGE_MIME_TYPES : DOCUMENT_MIME_TYPES
 }
 
 export function extensionFor(kind: UploadKind, mimeType: string): string | null {
@@ -41,7 +43,7 @@ export function extensionFor(kind: UploadKind, mimeType: string): string | null 
 /** Returns an error message, or null when the declared file is acceptable. */
 export function validateUpload(kind: UploadKind, file: { mimeType: string; size: number }): string | null {
   if (!extensionFor(kind, file.mimeType)) {
-    return kind === "do-scan"
+    return kind !== "public-image"
       ? "Only JPEG, PNG, WebP, GIF, AVIF images or a PDF can be uploaded."
       : "Only JPEG, PNG, WebP, GIF or AVIF images can be uploaded."
   }
