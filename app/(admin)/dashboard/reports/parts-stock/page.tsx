@@ -14,6 +14,6 @@ export default async function PartsStockReportPage({ searchParams }: { searchPar
   if (!hasAnyPermission(session.user, ["VIEW_REPORTS", "MANAGE_PARTS_STOCK", "MANAGE_PARTS_CATALOGUE"])) redirect("/dashboard")
   const p = await searchParams
   const type = p.type === "SPARE_PART" || p.type === "ACCESSORY" ? p.type : ""
-  const report = await getPartsStockReport({ branchId: p.branch, type })
+  const report = await getPartsStockReport({ branchId: p.branch, type, modelId: p.model })
   return <PartsStockReportView report={report} type={type} />
 }

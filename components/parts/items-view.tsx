@@ -18,12 +18,13 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { CompatibleModelsSelect } from "@/components/parts/compatible-models-select"
 import { ImageUploader } from "@/components/ui/image-uploader"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { downloadCsv, parseCsv } from "@/lib/csv"
-import { CSV_COLUMNS, PART_KINDS, type PartKind } from "@/lib/parts"
+import { CSV_COLUMNS, PART_KINDS, PART_UNITS, type PartKind } from "@/lib/parts"
 
 interface FormState {
   id?: string
@@ -32,7 +33,10 @@ interface FormState {
   categoryId: string
   brand: string
   partNumber: string
-  compatibleModels: string
+  /** Catalogue model ids (empty = universal). */
+  modelIds: string[]
+  /** Old free-text names not mapped yet. */
+  legacyModels: string[]
   unit: string
   listPrice: string
   price: string
@@ -41,7 +45,9 @@ interface FormState {
   isActive: boolean
 }
 
-const blank = (sku: string): FormState => ({ sku, name: "", categoryId: "", brand: "", partNumber: "", compatibleModels: "", unit: "pcs", listPrice: "", price: "", reorderLevel: "0", imageUrl: "", isActive: true })
+const splitLegacy = (text: string | null) => (text ?? "").split(/[,;\n]/).map((t) => t.trim()).filter(Boolean)
+
+const blank = (sku: string): FormState => ({ sku, name: "", categoryId: "", brand: "", partNumber: "", modelIds: [], legacyModels: [], unit: "pcs", listPrice: "", price: "", reorderLevel: "0", imageUrl: "", isActive: true })
 
 export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: PartsCatalogue }) {
   const title = PART_KINDS[kind].title
@@ -49,6 +55,7 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
   const [q, setQ] = React.useState("")
   const [categoryId, setCategoryId] = React.useState("")
   const [source, setSource] = React.useState("")
+  const [modelId, setModelId] = React.useState("")
   const [lowStock, setLowStock] = React.useState(false)
   const [showInactive, setShowInactive] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
@@ -58,12 +65,15 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
   const [newCategory, setNewCategory] = React.useState("")
   const fileRef = React.useRef<HTMLInputElement>(null)
   const [reload, setReload] = React.useState(0)
+  // "Other…" unit: stays on while the custom text is being typed (empty) or is not one of the listed units.
+  const [otherUnit, setOtherUnit] = React.useState(false)
+  const unitIsCustom = otherUnit || (!!form && !(PART_UNITS as readonly string[]).includes(form.unit))
 
   React.useEffect(() => {
     let cancelled = false
     const timer = setTimeout(() => {
       setLoading(true)
-      getPartsCatalogue(kind, { q, categoryId: categoryId || undefined, source: source || undefined, lowStock, showInactive })
+      getPartsCatalogue(kind, { q, categoryId: categoryId || undefined, source: source || undefined, modelId: modelId || undefined, lowStock, showInactive })
         .then((next) => !cancelled && setData(next))
         .catch((error) => toast.error(error instanceof Error ? error.message : "Could not load items."))
         .finally(() => !cancelled && setLoading(false))
@@ -72,9 +82,10 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
       cancelled = true
       clearTimeout(timer)
     }
-  }, [kind, q, categoryId, source, lowStock, showInactive, reload])
+  }, [kind, q, categoryId, source, modelId, lowStock, showInactive, reload])
 
   function openEdit(item: PartItemRow) {
+    setOtherUnit(false)
     setForm({
       id: item.id,
       sku: item.sku,
@@ -82,7 +93,8 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
       categoryId: item.categoryId ?? "",
       brand: item.brand ?? "",
       partNumber: item.partNumber ?? "",
-      compatibleModels: item.compatibleModels ?? "",
+      modelIds: item.compatibleModelIds,
+      legacyModels: splitLegacy(item.compatibleModels),
       unit: item.unit,
       listPrice: item.listPrice == null ? "" : String(item.listPrice),
       price: String(item.price),
@@ -105,7 +117,8 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
         categoryId: form.categoryId || null,
         brand: form.brand || null,
         partNumber: form.partNumber || null,
-        compatibleModels: form.compatibleModels || null,
+        compatibleModels: form.legacyModels.join(", ") || null,
+        compatibleModelIds: form.modelIds,
         unit: form.unit || "pcs",
         listPrice: form.listPrice.trim() === "" ? null : Number(form.listPrice),
         price: Number(form.price),
@@ -222,7 +235,10 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
               <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
                 <Upload className="size-3.5" /> Import CSV
               </Button>
-              <Button onClick={() => setForm(blank(data.nextSku))} data-testid="add-item">
+              <Button onClick={() => {
+                setOtherUnit(false)
+                setForm(blank(data.nextSku))
+              }} data-testid="add-item">
                 <Plus className="size-4" /> Add item
               </Button>
             </>
@@ -252,6 +268,13 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
               <option value="">All sources</option>
               <optgroup label="Suppliers">{data.sources.filter((s) => s.kind === "supplier").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>
               <optgroup label="Outside vendors">{data.sources.filter((s) => s.kind === "vendor").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="it-model" className="text-xs">Bike model</Label>
+            <select id="it-model" className={`${nativeSelectClass} w-44`} value={modelId} onChange={(e) => setModelId(e.target.value)}>
+              <option value="">All models</option>
+              {data.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </div>
           <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={lowStock} onChange={(e) => setLowStock(e.target.checked)} /> Low stock only</label>
@@ -287,7 +310,11 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
                   <TableCell className="font-mono text-xs">{i.sku}</TableCell>
                   <TableCell className="font-medium">
                     {i.name} {!i.isActive && <Badge variant="secondary">Inactive</Badge>}
-                    {i.compatibleModels && <div className="text-xs font-normal text-muted-foreground">Fits: {i.compatibleModels}</div>}
+                    {(i.compatibleModelIds.length > 0 || i.compatibleModels) && (
+                      <div className="text-xs font-normal text-muted-foreground">
+                        Fits: {[...i.compatibleModelIds.map((id) => data.models.find((m) => m.id === id)?.name ?? "Unknown model"), ...(i.compatibleModels ? [i.compatibleModels] : [])].join(", ")}
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell>{i.categoryName ?? "-"}</TableCell>
                   <TableCell>{i.brand ?? "-"}</TableCell>
@@ -352,12 +379,32 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
               </div>
               <div className="space-y-2">
                 <Label htmlFor="f-models">Compatible bike models (optional)</Label>
-                <Input id="f-models" placeholder="e.g. Yadea G5, NIU NQi" value={form.compatibleModels} onChange={(e) => setForm({ ...form, compatibleModels: e.target.value })} maxLength={300} />
+                <CompatibleModelsSelect
+                  id="f-models"
+                  models={data.models}
+                  value={form.modelIds}
+                  onChange={(modelIds) => setForm({ ...form, modelIds })}
+                  legacy={form.legacyModels}
+                  onLegacyChange={(legacyModels) => setForm({ ...form, legacyModels })}
+                />
               </div>
               <div className="grid gap-4 sm:grid-cols-4">
                 <div className="space-y-2">
                   <Label htmlFor="f-unit">Unit</Label>
-                  <Input id="f-unit" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} maxLength={20} />
+                  <select
+                    id="f-unit"
+                    className={nativeSelectClass}
+                    value={unitIsCustom ? "__other" : form.unit}
+                    onChange={(e) => {
+                      const other = e.target.value === "__other"
+                      setOtherUnit(other)
+                      setForm({ ...form, unit: other ? "" : e.target.value })
+                    }}
+                  >
+                    {PART_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                    <option value="__other">Other…</option>
+                  </select>
+                  {unitIsCustom && <Input id="f-unit-custom" aria-label="Custom unit" placeholder="Type the unit" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} maxLength={20} required />}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="f-list">List price / MRP</Label>
@@ -372,7 +419,7 @@ export function PartsItemsView({ kind, initial }: { kind: PartKind; initial: Par
                   <Input id="f-reorder" type="number" min={0} step={1} value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} required />
                 </div>
               </div>
-              <ImageUploader type="part-item" recordId={form.id} label="Photo (optional)" value={form.imageUrl} onChange={(url) => setForm({ ...form, imageUrl: url })} />
+              <ImageUploader type="part-item" recordId={form.id} label="Photo (optional)" dropText="Click to select or drop a part photo here" value={form.imageUrl} onChange={(url) => setForm({ ...form, imageUrl: url })} />
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Active</label>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setForm(null)}>Cancel</Button>

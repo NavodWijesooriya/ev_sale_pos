@@ -17,6 +17,8 @@ interface ImageUploaderProps {
   value: string | null | undefined
   onChange: (url: string) => void
   label?: string
+  /** Text of the drop zone, e.g. "Click to select or drop a part photo here". */
+  dropText?: string
   helperText?: string
   className?: string
 }
@@ -27,6 +29,7 @@ export function ImageUploader({
   value,
   onChange,
   label = "EV Bike Photo / Image",
+  dropText = "Click to select or drop bike photo here",
   helperText = "Upload a photo from your device (PNG, JPG, WebP up to 10MB). Large photos are shrunk automatically.",
   className = "",
 }: ImageUploaderProps) {
@@ -200,7 +203,7 @@ export function ImageUploader({
             </div>
             <div className="space-y-1">
               <p className="text-xs font-semibold text-foreground">
-                {isUploading ? "Uploading file..." : "Click to select or drop bike photo here"}
+                {isUploading ? "Uploading file..." : dropText}
               </p>
               <p className="text-[11px] text-muted-foreground">
                 Mobile: select from Gallery or capture with Camera

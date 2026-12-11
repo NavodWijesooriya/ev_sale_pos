@@ -31,6 +31,7 @@ export function PartsStockView({ kind, initial }: { kind: PartKind; initial: Par
   const [q, setQ] = React.useState("")
   const [branchId, setBranchId] = React.useState(initial.restrictedBranchId ?? "")
   const [categoryId, setCategoryId] = React.useState("")
+  const [modelId, setModelId] = React.useState("")
   const [lowStock, setLowStock] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
   const [reload, setReload] = React.useState(0)
@@ -48,7 +49,7 @@ export function PartsStockView({ kind, initial }: { kind: PartKind; initial: Par
     let cancelled = false
     const timer = setTimeout(() => {
       setLoading(true)
-      getPartsStock(kind, { q, branchId: branchId || undefined, categoryId: categoryId || undefined, lowStock })
+      getPartsStock(kind, { q, branchId: branchId || undefined, categoryId: categoryId || undefined, modelId: modelId || undefined, lowStock })
         .then((next) => !cancelled && setData(next))
         .catch((error) => toast.error(error instanceof Error ? error.message : "Could not load stock."))
         .finally(() => !cancelled && setLoading(false))
@@ -57,7 +58,7 @@ export function PartsStockView({ kind, initial }: { kind: PartKind; initial: Par
       cancelled = true
       clearTimeout(timer)
     }
-  }, [kind, q, branchId, categoryId, lowStock, reload])
+  }, [kind, q, branchId, categoryId, modelId, lowStock, reload])
 
   const branchName = (id: string) => data.branches.find((b) => b.id === id)?.name ?? id
   const visibleBranches = branchId ? data.branches.filter((b) => b.id === branchId) : data.branches
@@ -160,6 +161,13 @@ export function PartsStockView({ kind, initial }: { kind: PartKind; initial: Par
             <select id="st-cat" className={`${nativeSelectClass} w-44`} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
               <option value="">All</option>
               {data.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="st-model" className="text-xs">Bike model</Label>
+            <select id="st-model" className={`${nativeSelectClass} w-44`} value={modelId} onChange={(e) => setModelId(e.target.value)}>
+              <option value="">All models</option>
+              {data.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </div>
           <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={lowStock} onChange={(e) => setLowStock(e.target.checked)} /> Low stock only</label>

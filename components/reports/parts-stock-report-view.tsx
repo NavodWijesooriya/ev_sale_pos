@@ -51,6 +51,7 @@ export function PartsStockReportView({ report, type }: { report: PartsStockRepor
         fields={[
           { key: "branch", label: "Branch", type: "select", value: report.branchId, options: [{ value: "", label: "All branches" }, ...report.branches.map((b) => ({ value: b.id, label: b.name }))] },
           { key: "type", label: "Type", type: "select", value: type, options: [{ value: "", label: "All" }, { value: "SPARE_PART", label: "Spare parts" }, { value: "ACCESSORY", label: "Accessories" }] },
+          { key: "model", label: "Bike model", type: "select", value: report.modelId, options: [{ value: "", label: "All models" }, ...report.models.map((m) => ({ value: m.id, label: m.name }))] },
         ]}
       />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

@@ -1123,7 +1123,8 @@ model SparePart {
   categoryId       String?
   category         PartCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   brand            String?
-  compatibleModels String? // free text, e.g. "Yadea G5, NIU NQi"
+  compatibleModels String? // LEGACY free text, only read for old rows (shown as grey chips until mapped or removed)
+  compatibleModelIds String[] @default([]) // VehicleModel ids this part fits; empty = universal
   unit             String        @default("pcs")
   listPrice        Float? // supplier list price / MRP
   avgCost          Float         @default(0) // weighted average cost (written by GRNs only)
