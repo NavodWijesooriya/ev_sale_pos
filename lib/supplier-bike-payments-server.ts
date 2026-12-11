@@ -119,6 +119,7 @@ function baseSql(user: User, filters: SupplierBikeFilters) {
   const branchId = branchFilter(user).branchId
   if (branchId) where.push(Prisma.sql`g."branchId" = ${branchId}`)
   if (filters.supplierId) where.push(Prisma.sql`p."supplierId" = ${filters.supplierId}`)
+  if (filters.modelId) where.push(Prisma.sql`v."vehicleModelId" = ${filters.modelId}`)
   const grnFrom = dayStart(filters.grnFrom)
   const grnTo = dayEnd(filters.grnTo)
   if (grnFrom) where.push(Prisma.sql`g."date" >= ${grnFrom}`)
@@ -126,7 +127,13 @@ function baseSql(user: User, filters: SupplierBikeFilters) {
   const search = filters.search?.trim()
   if (search) {
     const like = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
-    where.push(Prisma.sql`(v."chassisNumber" ILIKE ${like} OR v."motorNumber" ILIKE ${like} OR v."unitGrnNumber" ILIKE ${like})`)
+    // Chassis, engine / motor no., model ("Ather 450"), colour, GRN no. and invoice no.
+    where.push(Prisma.sql`(
+      v."chassisNumber" ILIKE ${like} OR v."motorNumber" ILIKE ${like} OR v."unitGrnNumber" ILIKE ${like}
+      OR (vm."brand" || ' ' || vm."modelName") ILIKE ${like} OR v."color" ILIKE ${like}
+      OR g."grnNumber" ILIKE ${like}
+      OR s."invoiceNumber" ILIKE ${like}
+    )`)
   }
   const saleFrom = dayStart(filters.saleFrom)
   const saleTo = dayEnd(filters.saleTo)
@@ -150,7 +157,7 @@ function baseSql(user: User, filters: SupplierBikeFilters) {
              (p."unitPrice" + p."rmvCharge") AS "total",
              COALESCE((SELECT SUM(pay."amount") FROM "SupplierBikePayment" pay WHERE pay."payableId" = p."id" AND pay."status" = 'ACTIVE'), 0) AS "paid",
              g."grnNumber", g."date" AS "grnDate", sup."name" AS "supplierName",
-             v."chassisNumber", v."motorNumber", vm."brand", vm."modelName",
+             v."chassisNumber", v."motorNumber", v."color", vm."brand", vm."modelName",
              s."id" AS "saleId", s."invoiceNumber", s."saleDate", s."soldPrice", s."paymentType", s."doStatus", s."doAmount", s."financeStatus",
              EXISTS (SELECT 1 FROM "Sale" c WHERE c."vehicleId" = p."vehicleId" AND c."status" = ${CANCELLED_SALE_STATUS}) AS "hadCancelled",
              (SELECT ch."status"::text FROM "SupplierBikePayment" pv JOIN "SupplierBikeCheque" ch ON ch."id" = pv."chequeId"
@@ -227,6 +234,8 @@ export async function loadSupplierBikeOverview(
   const organizationId = user.organizationId
 
   const base = baseSql(user, filters)
+  // The summary cards are org-wide: only the branch (and a page fixed to one supplier) scope them, never the table filters.
+  const summaryBase = baseSql(user, { supplierId: filters.scopeSupplierId })
   const statusCond = statusSql(filters.status)
   const pageSize = options.all ? EXPORT_LIMIT : SUPPLIER_BIKE_PAGE_SIZE
   const page = options.all ? 0 : Math.max(0, Math.floor(options.page ?? filters.page ?? 0))
@@ -256,21 +265,24 @@ export async function loadSupplierBikeOverview(
 
   // ONE round trip: the page (with each bike's payments, sale, DO and cancelled-sale flag), the totals, the supplier list and,
   // for the owner, the commission inputs all run in parallel. Nothing is loaded row by row.
-  const [pageRows, summaryRows, totalsRows, paidMonthRows, suppliers, defaultRmvCharge, commissionData] = await Promise.all([
+  const [pageRows, summaryRows, filteredRows, totalsRows, paidMonthRows, suppliers, models, defaultRmvCharge, commissionData] = await Promise.all([
     prisma.$queryRaw<BaseRow[]>`
       WITH b AS (${base})
       SELECT t.*, ${paymentsSql} AS "payments"
-      FROM (SELECT b.* FROM b WHERE ${statusCond} ORDER BY b."grnDate" DESC, b."id" LIMIT ${pageSize} OFFSET ${page * pageSize}) t
-      ORDER BY t."grnDate" DESC, t."id"`,
-    prisma.$queryRaw<Array<{ total: number; dueNow: number | null; dueNowCount: number; notYet: number | null; notYetCount: number; balance: number | null }>>`
-      WITH b AS (${base})
-      SELECT COUNT(*)::int AS "total",
+      FROM (SELECT b.* FROM b WHERE ${statusCond} ORDER BY b."saleDate" ASC NULLS LAST, b."grnDate" ASC, b."id" LIMIT ${pageSize} OFFSET ${page * pageSize}) t
+      ORDER BY t."saleDate" ASC NULLS LAST, t."grnDate" ASC, t."id"`,
+    prisma.$queryRaw<Array<{ dueNow: number | null; dueNowCount: number; notYet: number | null; notYetCount: number; balance: number | null }>>`
+      WITH b AS (${summaryBase})
+      SELECT
         SUM(CASE WHEN b."saleId" IS NOT NULL AND b."total" - b."paid" > 0.005 THEN b."total" - b."paid" ELSE 0 END) AS "dueNow",
         COUNT(*) FILTER (WHERE b."saleId" IS NOT NULL AND b."total" - b."paid" > 0.005)::int AS "dueNowCount",
         SUM(CASE WHEN b."saleId" IS NULL THEN b."total" ELSE 0 END) AS "notYet",
         COUNT(*) FILTER (WHERE b."saleId" IS NULL)::int AS "notYetCount",
         SUM(b."total" - b."paid") AS "balance"
-      FROM b WHERE ${statusCond}`,
+      FROM b`,
+    prisma.$queryRaw<Array<{ total: number; balance: number | null }>>`
+      WITH b AS (${base})
+      SELECT COUNT(*)::int AS "total", SUM(b."total" - b."paid") AS "balance" FROM b WHERE ${statusCond}`,
     prisma.$queryRaw<Array<{ supplierId: string | null; supplierName: string | null; bikes: number; bikesSold: number; due: number | null; paid: number | null; balance: number | null }>>`
       WITH b AS (${base})
       SELECT b."supplierId", MAX(b."supplierName") AS "supplierName", COUNT(*)::int AS "bikes",
@@ -279,11 +291,12 @@ export async function loadSupplierBikeOverview(
         SUM(b."paid") AS "paid", SUM(b."total" - b."paid") AS "balance"
       FROM b WHERE ${statusCond} GROUP BY b."supplierId"`,
     prisma.$queryRaw<Array<{ sum: number | null }>>`
-      WITH b AS (${base})
+      WITH b AS (${summaryBase})
       SELECT SUM(pay."amount") AS "sum" FROM "SupplierBikePayment" pay
       WHERE pay."status" = 'ACTIVE' AND pay."paymentDate" >= ${monthStart} AND pay."paymentDate" <= ${monthEnd}
-        AND pay."payableId" IN (SELECT b."id" FROM b WHERE ${statusCond})`,
+        AND pay."payableId" IN (SELECT b."id" FROM b)`,
     prisma.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    prisma.vehicleModel.findMany({ where: { organizationId }, select: { id: true, brand: true, modelName: true }, orderBy: [{ brand: "asc" }, { modelName: "asc" }] }),
     loadDefaultRmvCharge(prisma, organizationId),
     showCommission ? loadCommissionData(prisma, organizationId) : Promise.resolve(null),
     // Safety net only (new GRNs create their own payables); it never delays the page.
@@ -362,7 +375,9 @@ export async function loadSupplierBikeOverview(
     canSeeCommission: showCommission,
     canEditSoldPrice: isOwner(user),
     canSeeDoAmount: showDo,
-    total: s?.total ?? 0,
+    models: models.map((m) => ({ id: m.id, name: `${m.brand} ${m.modelName}` })),
+    filteredBalance: round2(filteredRows[0]?.balance ?? 0),
+    total: filteredRows[0]?.total ?? 0,
     page,
     pageSize,
   }

@@ -82,7 +82,7 @@ export async function getPartsPayables(filters: PartsPayablesFilters = {}): Prom
         ...(from || to ? { grnDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
       },
       include: { payments: { include: { cheque: { select: { chequeNumber: true } } }, orderBy: { createdAt: "asc" } } },
-      orderBy: [{ dueDate: "asc" }, { grnDate: "desc" }],
+      orderBy: [{ dueDate: "asc" }, { grnDate: "asc" }],
       take: 1000,
     }),
     prisma.supplier.findMany({ where: { organizationId, kind: { in: ["PARTS", "BOTH"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),

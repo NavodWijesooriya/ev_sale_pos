@@ -132,6 +132,10 @@ export interface SupplierBikeRow {
 
 export interface SupplierBikeFilters {
   supplierId?: string
+  /** Vehicle model (catalogue) id. */
+  modelId?: string
+  /** Scope of the summary cards when the page is fixed to one supplier (the cards ignore every other filter). */
+  scopeSupplierId?: string
   status?: StatusFilter
   /** "ALL" | "SOLD" | "IN_STOCK" */
   stock?: "ALL" | "SOLD" | "IN_STOCK"
@@ -168,6 +172,10 @@ export interface SupplierBikeOverview {
   summary: SupplierBikeSummary
   supplierTotals: SupplierBikeTotals[]
   suppliers: Array<{ id: string; name: string }>
+  /** Catalogue models for the Model filter. */
+  models: Array<{ id: string; name: string }>
+  /** Balance of every bike matching the filters (all pages). */
+  filteredBalance: number
   defaultRmvCharge: number
   canSeeCommission: boolean
   /** Only the owner may change the unit price of a bike that is already sold. */

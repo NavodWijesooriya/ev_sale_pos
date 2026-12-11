@@ -69,8 +69,11 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
   const [saleTo, setSaleTo] = React.useState("")
   const [grnFrom, setGrnFrom] = React.useState("")
   const [grnTo, setGrnTo] = React.useState("")
+  const [modelId, setModelId] = React.useState("")
   const [search, setSearch] = React.useState("")
   const [debouncedSearch, setDebouncedSearch] = React.useState("")
+  const storageKey = `supplier-bike-payments-filters:${fixedSupplierId ?? "all"}`
+  const restored = React.useRef(false)
   const [loading, setLoading] = React.useState(false)
   const [exporting, setExporting] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
@@ -92,9 +95,69 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
     return () => clearTimeout(timer)
   }, [search])
 
+  // The last filters are remembered for this browser session; "Reset filters" returns to the default view
+  // (every sold bike with a balance, no dates, all suppliers). Restored after mount so the server render matches.
+  React.useEffect(() => {
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem(storageKey) ?? "null") as Record<string, string> | null
+      if (saved) {
+        if (saved.status) setStatus(saved.status as StatusFilter)
+        if (!fixedSupplierId && saved.supplierId) setSupplierId(saved.supplierId)
+        if (saved.modelId) setModelId(saved.modelId)
+        if (saved.stock) setStock(saved.stock as typeof stock)
+        setSaleFrom(saved.saleFrom ?? "")
+        setSaleTo(saved.saleTo ?? "")
+        setGrnFrom(saved.grnFrom ?? "")
+        setGrnTo(saved.grnTo ?? "")
+        if (saved.search) {
+          setSearch(saved.search)
+          setDebouncedSearch(saved.search)
+        }
+      }
+    } catch {
+      // storage unavailable: start from the default view
+    }
+    restored.current = true
+  }, [storageKey, fixedSupplierId])
+
+  React.useEffect(() => {
+    if (!restored.current) return
+    try {
+      window.sessionStorage.setItem(storageKey, JSON.stringify({ status, supplierId, modelId, stock, saleFrom, saleTo, grnFrom, grnTo, search }))
+    } catch {
+      // ignore
+    }
+  }, [storageKey, status, supplierId, modelId, stock, saleFrom, saleTo, grnFrom, grnTo, search])
+
+  const isDefault =
+    status === "OUTSTANDING" && (fixedSupplierId ? true : !supplierId) && !modelId && stock === "ALL" && !saleFrom && !saleTo && !grnFrom && !grnTo && !search
+  function resetFilters() {
+    setStatus("OUTSTANDING")
+    if (!fixedSupplierId) setSupplierId("")
+    setModelId("")
+    setStock("ALL")
+    setSaleFrom("")
+    setSaleTo("")
+    setGrnFrom("")
+    setGrnTo("")
+    setSearch("")
+    setDebouncedSearch("")
+  }
+
   const baseFilters = React.useMemo<SupplierBikeFilters>(
-    () => ({ status, supplierId: supplierId || undefined, stock, saleFrom, saleTo, grnFrom, grnTo, search: debouncedSearch }),
-    [status, supplierId, stock, saleFrom, saleTo, grnFrom, grnTo, debouncedSearch],
+    () => ({
+      status,
+      supplierId: supplierId || undefined,
+      modelId: modelId || undefined,
+      scopeSupplierId: fixedSupplierId,
+      stock,
+      saleFrom,
+      saleTo,
+      grnFrom,
+      grnTo,
+      search: debouncedSearch,
+    }),
+    [status, supplierId, modelId, fixedSupplierId, stock, saleFrom, saleTo, grnFrom, grnTo, debouncedSearch],
   )
   const filters = React.useMemo<SupplierBikeFilters>(() => ({ ...baseFilters, page }), [baseFilters, page])
 
@@ -266,10 +329,23 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
               </select>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="f-search">Chassis / engine no.</Label>
+              <Label htmlFor="f-model">Model</Label>
+              <select id="f-model" className={nativeSelectClass} value={modelId} onChange={(e) => setModelId(e.target.value)}>
+                <option value="">All models</option>
+                {overview.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="f-search">Search</Label>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input id="f-search" className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" />
+                <Input
+                  id="f-search"
+                  className="pl-9"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Chassis, engine no., model, colour, GRN no., invoice no."
+                />
               </div>
             </div>
             <div className="space-y-1.5">
@@ -291,11 +367,15 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-muted-foreground">
-              {loading ? <LoaderCircle className="inline size-4 animate-spin" /> : `${overview.total} bike${overview.total === 1 ? "" : "s"}`}
-              {selectedRows.length > 0 && ` · ${selectedRows.length} selected`}
-            </p>
+            <div className="space-y-0.5">
+              <p className="text-sm text-muted-foreground">
+                {loading ? <LoaderCircle className="inline size-4 animate-spin" /> : `${overview.total} bike${overview.total === 1 ? "" : "s"}`}
+                {selectedRows.length > 0 && ` · ${selectedRows.length} selected`}
+              </p>
+              <p className="text-sm font-medium" data-testid="filtered-total">Filtered: {formatMoney(overview.filteredBalance)}</p>
+            </div>
             <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={resetFilters} disabled={isDefault}>Reset filters</Button>
               {selectedRows.length > 0 && (
                 <Button size="sm" disabled={!bulkOk} onClick={() => setDialog({ kind: "pay", rows: selectedRows })} title={bulkOk ? undefined : "Select sold bikes of one supplier"}>
                   Pay selected ({selectedRows.length})
@@ -334,7 +414,14 @@ export function SupplierBikePaymentsView({ initial, fixedSupplierId }: Props) {
                 {visible.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={columns + 1} className="py-10 text-center text-muted-foreground">
-                      {loading ? "Loading..." : "No bikes match these filters."}
+                      {loading ? (
+                        "Loading..."
+                      ) : (
+                        <div className="space-y-3">
+                          <p>No bikes match these filters</p>
+                          <Button size="sm" variant="outline" onClick={resetFilters}>Reset filters</Button>
+                        </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 )}
