@@ -179,6 +179,21 @@ export interface CommissionStatementRow {
   reviewNote: string | null
   cancelledSales: number
   receipts: CommissionReceiptLine[]
+  /** A target is saved: it is shown read-only and can only be corrected with "Change target" (and a reason). */
+  targetLocked: boolean
+  /** Why "Change target" is unavailable (closed month / receipts recorded); null when it is allowed. */
+  changeBlockedReason: string | null
+  /** The target was corrected at least once after it was first set. */
+  targetChanged: boolean
+  targetHistory: TargetHistoryEntry[]
+}
+
+export interface TargetHistoryEntry {
+  id: string
+  at: string
+  userName: string
+  kind: "SET" | "CHANGED"
+  description: string
 }
 
 export interface CommissionStatementFilters {
@@ -241,7 +256,7 @@ async function buildStatement(client: Client, organizationId: string, filters: C
   const last = colomboDayRange(lastParsed.year, lastParsed.month + 1, 0).end
 
   const supplierFilter = filters.supplierId?.trim() || undefined
-  const [liveSlabs, suppliers, targets, closedMonths, receipts, unitRows] = await allLimited([
+  const [liveSlabs, suppliers, targets, closedMonths, receipts, unitRows, targetLogs] = await allLimited([
     () => loadSlabs(client, organizationId),
     () => client.supplier.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     () => client.supplierMonthlyTarget.findMany({ where: { organizationId, month: { gte: from, lte: to } } }),
@@ -259,8 +274,33 @@ async function buildStatement(client: Client, organizationId: string, filters: C
       WHERE s."organizationId" = ${organizationId} AND g."supplierId" IS NOT NULL
         AND s."saleDate" >= ${first} AND s."saleDate" <= ${last}
       GROUP BY 1, 2`,
+    () =>
+      client.auditLog.findMany({
+        where: {
+          organizationId,
+          entityType: "SupplierMonthlyTarget",
+          action: { in: ["SUPPLIER_TARGET_SET", "SUPPLIER_TARGET_CHANGED"] },
+          OR: months.map((m) => ({ entityId: { endsWith: `|${m}` } })),
+        },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, entityId: true, action: true, userName: true, description: true, createdAt: true },
+      }),
   ])
 
+  const historyOf = new Map<string, TargetHistoryEntry[]>()
+  for (const log of targetLogs) {
+    if (!log.entityId) continue
+    historyOf.set(log.entityId, [
+      ...(historyOf.get(log.entityId) ?? []),
+      {
+        id: log.id,
+        at: log.createdAt.toISOString(),
+        userName: log.userName,
+        kind: log.action === "SUPPLIER_TARGET_CHANGED" ? "CHANGED" : "SET",
+        description: log.description,
+      },
+    ])
+  }
   const targetOf = new Map(targets.map((t) => [`${t.supplierId}|${t.month}`, t.targetUnits]))
   const closedOf = new Map(closedMonths.map((m) => [m.month, m]))
   const unitsOf = new Map(unitRows.map((u) => [`${u.supplierId}|${u.month}`, u]))
@@ -300,8 +340,19 @@ async function buildStatement(client: Client, organizationId: string, filters: C
       } else if (cancelled > 0 && received > EPS && Math.abs(received - expected) > EPS) {
         reviewNote = `${cancelled} sale(s) of this supplier's bikes were cancelled; expected was recalculated, received amounts were not touched.`
       }
+      const targetHistory = historyOf.get(key) ?? []
+      const hasReceipt = list.some((r) => r.status === "ACTIVE")
+      const changeBlockedReason = closed
+        ? "This month is closed. Reopen it first."
+        : hasReceipt
+          ? "Commission has already been received for this month. Void the receipts or reopen the month first."
+          : null
       rows.push({
         key,
+        targetLocked: target > 0,
+        changeBlockedReason,
+        targetChanged: targetHistory.some((h) => h.kind === "CHANGED"),
+        targetHistory,
         supplierId: id,
         supplierName: supplierName.get(id) ?? list[0]?.supplierName ?? line?.supplierName ?? "Supplier",
         month,
@@ -433,33 +484,28 @@ async function assertOpen(client: Client, organizationId: string, month: string)
   if (closed) throw new Error("This month is closed. Reopen it to change targets.")
 }
 
-/** Sets (or, with 0, removes) one supplier's target for a month. */
+/** First-time target for a supplier and month (owner only). A saved target is locked: use changeSupplierTarget. */
 export async function setSupplierTarget(input: z.infer<typeof targetSchema>) {
   try {
     const owner = await requireOwner()
     const data = targetSchema.parse(input)
     if (!parseMonthKey(data.month)) return { success: false as const, error: "Choose a valid month." }
+    if (data.targetUnits === 0) return { success: true as const }
     const supplier = await prisma.supplier.findFirst({ where: { id: data.supplierId, organizationId: owner.organizationId } })
     if (!supplier) return { success: false as const, error: "Supplier not found." }
 
     await prisma.$transaction(async (tx) => {
       await assertOpen(tx, owner.organizationId, data.month)
       const existing = await tx.supplierMonthlyTarget.findUnique({ where: { supplierId_month: { supplierId: supplier.id, month: data.month } } })
-      if ((existing?.targetUnits ?? 0) === data.targetUnits) return
-      if (data.targetUnits === 0) {
-        await tx.supplierMonthlyTarget.deleteMany({ where: { supplierId: supplier.id, month: data.month } })
-      } else {
-        await tx.supplierMonthlyTarget.upsert({
-          where: { supplierId_month: { supplierId: supplier.id, month: data.month } },
-          create: { organizationId: owner.organizationId, supplierId: supplier.id, month: data.month, targetUnits: data.targetUnits },
-          update: { targetUnits: data.targetUnits },
-        })
-      }
+      if (existing) throw new Error('This target is locked. Use "Change target" and give a reason.')
+      await tx.supplierMonthlyTarget.create({
+        data: { organizationId: owner.organizationId, supplierId: supplier.id, month: data.month, targetUnits: data.targetUnits },
+      })
       await recordAudit(tx, actorOf(owner), {
-        action: "SUPPLIER_TARGET_CHANGED",
+        action: "SUPPLIER_TARGET_SET",
         entityType: "SupplierMonthlyTarget",
-        entityId: supplier.id,
-        description: `${supplier.name}: target for ${data.month} changed from ${existing?.targetUnits ?? 0} to ${data.targetUnits} bikes`,
+        entityId: `${supplier.id}|${data.month}`,
+        description: `${supplier.name}: target for ${data.month} set to ${data.targetUnits} bikes`,
       })
     })
     revalidate()
@@ -467,6 +513,45 @@ export async function setSupplierTarget(input: z.infer<typeof targetSchema>) {
   } catch (error) {
     console.error("setSupplierTarget error:", error)
     return failure(error, "Could not save the target.")
+  }
+}
+
+const changeTargetSchema = targetSchema.extend({
+  targetUnits: z.number().int("The target must be a whole number of bikes.").min(1, "The target must be at least 1 bike.").max(100000),
+  reason: z.string().trim().min(3, "Give a reason for the change.").max(300),
+})
+
+/** Corrects a locked target. Needs a reason; blocked when the month is closed or commission was received for it. */
+export async function changeSupplierTarget(input: z.infer<typeof changeTargetSchema>) {
+  try {
+    const owner = await requireOwner()
+    const data = changeTargetSchema.parse(input)
+    if (!parseMonthKey(data.month)) return { success: false as const, error: "Choose a valid month." }
+    const supplier = await prisma.supplier.findFirst({ where: { id: data.supplierId, organizationId: owner.organizationId } })
+    if (!supplier) return { success: false as const, error: "Supplier not found." }
+
+    await prisma.$transaction(async (tx) => {
+      await assertOpen(tx, owner.organizationId, data.month)
+      const existing = await tx.supplierMonthlyTarget.findUnique({ where: { supplierId_month: { supplierId: supplier.id, month: data.month } } })
+      if (!existing) throw new Error("There is no target to change. Set one first.")
+      const received = await tx.supplierCommissionReceipt.count({
+        where: { organizationId: owner.organizationId, supplierId: supplier.id, month: data.month, status: "ACTIVE" },
+      })
+      if (received > 0) throw new Error("Commission has already been received for this month, so the target cannot be changed. Void the receipts or reopen the month first.")
+      if (existing.targetUnits === data.targetUnits) throw new Error("The new target is the same as the current one.")
+      await tx.supplierMonthlyTarget.update({ where: { id: existing.id }, data: { targetUnits: data.targetUnits } })
+      await recordAudit(tx, actorOf(owner), {
+        action: "SUPPLIER_TARGET_CHANGED",
+        entityType: "SupplierMonthlyTarget",
+        entityId: `${supplier.id}|${data.month}`,
+        description: `${supplier.name}: target for ${data.month} changed from ${existing.targetUnits} to ${data.targetUnits} bikes. Reason: ${data.reason}`,
+      })
+    })
+    revalidate()
+    return { success: true as const, message: "Target changed." }
+  } catch (error) {
+    console.error("changeSupplierTarget error:", error)
+    return failure(error, "Could not change the target.")
   }
 }
 
