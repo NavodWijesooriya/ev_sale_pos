@@ -25,6 +25,8 @@ import { branchFilter, hasPermission } from "@/lib/permissions"
 import { buildRmvInfo } from "@/lib/rmv-info"
 import { activeSale } from "@/lib/sale-status"
 import { redactForUser } from "@/lib/redact"
+import { saleDoStage, saleRmvInfo } from "@/lib/sales-history-status"
+import { canViewDocuments } from "@/lib/documents"
 import { commitPartLines, planPartLines } from "@/lib/parts-sale-server"
 import type { AuthorizedUser } from "@/lib/authorize"
 import { bikeSalePrice } from "@/lib/sale-price"
@@ -561,15 +563,24 @@ export async function getSalesHistory() {
           select: { id: true, name: true },
         },
         dmtRegistration: true,
+        deliveryOrder: { select: { status: true } },
         advancePayment: {
           select: { amount: true },
         },
       },
     })
 
+    // Status badges come from the rows above (no extra queries); the full documents are not sent to the browser.
+    const rows = sales.map(({ dmtRegistration, deliveryOrder, ...sale }) => ({
+      ...sale,
+      doStage: saleDoStage({ ...sale, deliveryOrder }),
+      rmv: saleRmvInfo({ dmtRegistration }),
+    }))
+
     return {
       success: true,
-      data: redactForUser(sales, user),
+      data: redactForUser(rows, user),
+      canOpenDocuments: canViewDocuments(user),
     }
   } catch (error) {
     console.error("getSalesHistory error:", error)
@@ -577,6 +588,7 @@ export async function getSalesHistory() {
       success: false,
       error: (error as Error).message,
       data: [],
+      canOpenDocuments: false,
     }
   }
 }

@@ -11,6 +11,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { formatLKR } from "@/lib/currency"
+import type { DoStage } from "@/lib/documents"
+import type { RmvBadgeInfo } from "@/lib/sales-history-status"
 
 export interface SalesHistoryInvoice {
   id: string
@@ -31,6 +33,9 @@ export interface SalesHistoryInvoice {
     totalFinanceAmount: number
     downPaymentPaid: number
   } | null
+  /** Delivery Order stage (finance sales only) and RMV status, derived on the server. */
+  doStage?: DoStage | null
+  rmv?: RmvBadgeInfo
   customer: { name: string }
   advancePayment: { amount: number } | null
   items: Array<{

@@ -31,7 +31,7 @@ export default async function SalesHistoryPage() {
           Review completed sales, advance deductions, and printable invoices.
         </p>
       </header>
-      <SalesHistoryTable sales={result.data} />
+      <SalesHistoryTable sales={result.data} canOpenDocuments={result.canOpenDocuments} />
     </div>
   )
 }
