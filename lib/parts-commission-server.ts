@@ -1,3 +1,4 @@
+import { allLimited } from "@/lib/db-concurrency"
 import type { Prisma } from "@prisma/client"
 import { colomboDayRange, colomboMonthKey, parseMonthKey } from "@/lib/dates"
 import { prisma } from "@/lib/prisma"
@@ -136,14 +137,14 @@ export async function buildPartsCommissionStatement(client: Client, organization
   const range = monthRange(filters)
   const supplierFilter = filters.supplierId?.trim() || undefined
 
-  const [suppliers, receipts, sold, purchased] = await Promise.all([
-    client.supplier.findMany({ where: { organizationId }, select: { id: true, name: true, kind: true }, orderBy: { name: "asc" } }),
-    client.partsCommissionReceipt.findMany({ where: { organizationId, month: { gte: range.from, lte: range.to } }, orderBy: [{ receivedAt: "desc" }, { createdAt: "desc" }] }),
-    client.partSaleAllocation.findMany({
+  const [suppliers, receipts, sold, purchased] = await allLimited([
+    () => client.supplier.findMany({ where: { organizationId }, select: { id: true, name: true, kind: true }, orderBy: { name: "asc" } }),
+    () => client.partsCommissionReceipt.findMany({ where: { organizationId, month: { gte: range.from, lte: range.to } }, orderBy: [{ receivedAt: "desc" }, { createdAt: "desc" }] }),
+    () => client.partSaleAllocation.findMany({
       where: { organizationId, supplierId: supplierFilter ?? { not: null }, commissionBasis: "SOLD", soldAt: { gte: range.first, lte: range.last } },
       select: { supplierId: true, soldAt: true, soldValue: true, commissionPercent: true, active: true },
     }),
-    client.partsGrnLine.findMany({
+    () => client.partsGrnLine.findMany({
       where: {
         commissionBasis: "PURCHASED",
         commissionPercent: { not: null },

@@ -5,6 +5,7 @@
  * Cost price (weighted average) is read-only here: only GRNs write it, and only the owner sees it.
  */
 
+import { allLimited } from "@/lib/db-concurrency"
 import { Prisma } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
@@ -88,8 +89,8 @@ export async function getPartsCatalogue(kind: PartKind, filters: PartsCatalogueF
     sourceItemIds = lines.map((l) => l.itemId)
   }
 
-  const [items, categories, suppliers, vendors, allSkus] = await Promise.all([
-    prisma.sparePart.findMany({
+  const [items, categories, suppliers, vendors, allSkus] = await allLimited([
+    () => prisma.sparePart.findMany({
       where: {
         organizationId,
         type,
@@ -102,10 +103,10 @@ export async function getPartsCatalogue(kind: PartKind, filters: PartsCatalogueF
       orderBy: { name: "asc" },
       take: 2000,
     }),
-    prisma.partCategory.findMany({ where: { organizationId, type }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.supplier.findMany({ where: { organizationId, kind: { in: ["PARTS", "BOTH"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.vendor.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.sparePart.findMany({ where: { organizationId, type }, select: { sku: true } }),
+    () => prisma.partCategory.findMany({ where: { organizationId, type }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.supplier.findMany({ where: { organizationId, kind: { in: ["PARTS", "BOTH"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.vendor.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.sparePart.findMany({ where: { organizationId, type }, select: { sku: true } }),
   ])
 
   const restricted = isBranchRestricted(user)

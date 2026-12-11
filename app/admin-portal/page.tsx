@@ -1,3 +1,4 @@
+import { allLimited } from "@/lib/db-concurrency"
 import { redirect } from "next/navigation"
 import { connection } from "next/server"
 import { VehicleStatus } from "@prisma/client"
@@ -38,13 +39,13 @@ export default async function SuperAdminDashboardPage() {
     salesAgg,
     totalUsers,
     orgsRaw,
-  ] = await Promise.all([
-    prisma.organization.count(),
-    prisma.vehicle.count({ where: { status: VehicleStatus.AVAILABLE } }),
-    prisma.vehicle.count(),
-    prisma.sale.aggregate({ where: activeSale, _sum: { totalAmount: true } }),
-    prisma.user.count(),
-    prisma.organization.findMany({
+  ] = await allLimited([
+    () => prisma.organization.count(),
+    () => prisma.vehicle.count({ where: { status: VehicleStatus.AVAILABLE } }),
+    () => prisma.vehicle.count(),
+    () => prisma.sale.aggregate({ where: activeSale, _sum: { totalAmount: true } }),
+    () => prisma.user.count(),
+    () => prisma.organization.findMany({
       include: {
         _count: {
           select: {

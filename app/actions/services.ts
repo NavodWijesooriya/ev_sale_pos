@@ -1,5 +1,6 @@
 "use server"
 
+import { allLimited } from "@/lib/db-concurrency"
 import { revalidatePath } from "next/cache"
 import { prisma } from "@/lib/prisma"
 import { getAuthSession } from "@/lib/auth"
@@ -112,9 +113,9 @@ export async function getServiceInitialData() {
     const branchScope =
       user.role === UserRole.Technician ? { branchId: user.branchId! } : {}
 
-    const [soldVehicles, branches, customers, spareParts, models] = await Promise.all([
+    const [soldVehicles, branches, customers, spareParts, models] = await allLimited([
       // Sold vehicles only
-      prisma.vehicle.findMany({
+      () => prisma.vehicle.findMany({
         where: {
           organizationId,
           status: VehicleStatus.Sold,
@@ -141,26 +142,26 @@ export async function getServiceInitialData() {
       }),
 
       // Branches
-      prisma.branch.findMany({
+      () => prisma.branch.findMany({
         where: { organizationId, ...branchScope },
         orderBy: { name: "asc" },
       }),
 
       // Customers
-      prisma.customer.findMany({
+      () => prisma.customer.findMany({
         where: { organizationId },
         orderBy: { name: "asc" },
         take: 100,
       }),
 
-      prisma.sparePart.findMany({
+      () => prisma.sparePart.findMany({
         where: { organizationId, isActive: true, stockQuantity: { gt: 0 } },
         select: { id: true, name: true, sku: true, price: true, stockQuantity: true },
         orderBy: { name: "asc" },
       }),
 
       // Vehicle Models for external bike registration
-      prisma.vehicleModel.findMany({
+      () => prisma.vehicleModel.findMany({
         where: { organizationId },
         select: { id: true, brand: true, modelName: true },
         orderBy: { brand: "asc" },
