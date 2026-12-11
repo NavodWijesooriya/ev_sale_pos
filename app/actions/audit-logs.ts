@@ -1,5 +1,6 @@
 "use server"
 
+import { allLimited } from "@/lib/db-concurrency"
 import type { Prisma } from "@prisma/client"
 import { AUDIT_ACTION_LABELS } from "@/lib/audit"
 import { requireOwner } from "@/lib/authorize"
@@ -46,20 +47,20 @@ export async function getAuditLogs(filters: AuditLogFilters = {}) {
     }
   }
 
-  const [rows, total, users, branches] = await Promise.all([
-    prisma.auditLog.findMany({
+  const [rows, total, users, branches] = await allLimited([
+    () => prisma.auditLog.findMany({
       where,
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * AUDIT_PAGE_SIZE,
       take: AUDIT_PAGE_SIZE,
     }),
-    prisma.auditLog.count({ where }),
-    prisma.user.findMany({
+    () => prisma.auditLog.count({ where }),
+    () => prisma.user.findMany({
       where: { organizationId: owner.organizationId },
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
-    prisma.branch.findMany({ where: { organizationId: owner.organizationId }, select: { id: true, name: true } }),
+    () => prisma.branch.findMany({ where: { organizationId: owner.organizationId }, select: { id: true, name: true } }),
   ])
 
   const branchNames = new Map(branches.map((b) => [b.id, b.name]))

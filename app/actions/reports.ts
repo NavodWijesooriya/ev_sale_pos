@@ -1,5 +1,6 @@
 "use server"
 
+import { allLimited } from "@/lib/db-concurrency"
 import { activeSale } from "@/lib/sale-status"
 import { missingDocuments, normaliseStoredStatus } from "@/lib/dmt"
 import { prisma } from "@/lib/prisma"
@@ -1838,14 +1839,14 @@ export async function getUnifiedReportsData(): Promise<UnifiedReportsData> {
     serviceAndParts,
     grnBatches,
     commissionsData,
-  ] = await Promise.all([
-    getAdvancedReportsData(),
-    getDailySalesReport(),
-    getMonthlySalesReport(),
-    getAdvancesReportData(),
-    getServiceAndPartsReportData(),
-    getGRNBatchReportData(),
-    isOwner(user) ? getCommissionReports() : Promise.resolve(EMPTY_COMMISSIONS),
+  ] = await allLimited([
+    () => getAdvancedReportsData(),
+    () => getDailySalesReport(),
+    () => getMonthlySalesReport(),
+    () => getAdvancesReportData(),
+    () => getServiceAndPartsReportData(),
+    () => getGRNBatchReportData(),
+    () => isOwner(user) ? getCommissionReports() : Promise.resolve(EMPTY_COMMISSIONS),
   ])
 
   return {

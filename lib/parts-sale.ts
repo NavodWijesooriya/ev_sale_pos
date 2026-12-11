@@ -55,6 +55,9 @@ export interface PosPartItem {
   type: PartItemTypeKey
   categoryName: string | null
   brand: string | null
+  /** Bike models the part fits (empty = universal) and the old free-text note, for ordering by fit. */
+  compatibleModelIds: string[]
+  legacyCompatibleModels: string | null
   unit: string
   price: number
   /** Stock at each branch (branchId -> quantity). */

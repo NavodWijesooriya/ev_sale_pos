@@ -5,6 +5,7 @@
  * Cost price (weighted average) is read-only here: only GRNs write it, and only the owner sees it.
  */
 
+import { allLimited } from "@/lib/db-concurrency"
 import { Prisma } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
@@ -22,7 +23,10 @@ export interface PartItemRow {
   categoryId: string | null
   categoryName: string | null
   brand: string | null
+  /** LEGACY free text from before models were picked from the catalogue. */
   compatibleModels: string | null
+  /** Catalogue bike models this part fits. Empty = universal. */
+  compatibleModelIds: string[]
   unit: string
   listPrice: number | null
   /** Owner only (null for everyone else). */
@@ -44,12 +48,16 @@ export interface PartsCatalogueFilters {
   /** "S:<supplierId>" or "V:<vendorId>": items received from that source. */
   source?: string
   showInactive?: boolean
+  /** Parts that fit this bike model (plus universal ones). */
+  modelId?: string
 }
 
 export interface PartsCatalogue {
   items: PartItemRow[]
   categories: Array<{ id: string; name: string }>
   sources: Array<{ id: string; name: string; kind: "supplier" | "vendor" }>
+  /** Catalogue bike models (for the compatible-models picker and the Model filter). */
+  models: Array<{ id: string; name: string }>
   nextSku: string
   canEdit: boolean
   isOwner: boolean
@@ -88,8 +96,8 @@ export async function getPartsCatalogue(kind: PartKind, filters: PartsCatalogueF
     sourceItemIds = lines.map((l) => l.itemId)
   }
 
-  const [items, categories, suppliers, vendors, allSkus] = await Promise.all([
-    prisma.sparePart.findMany({
+  const [items, categories, suppliers, vendors, allSkus, models] = await allLimited([
+    () => prisma.sparePart.findMany({
       where: {
         organizationId,
         type,
@@ -97,15 +105,17 @@ export async function getPartsCatalogue(kind: PartKind, filters: PartsCatalogueF
         ...(filters.categoryId ? { categoryId: filters.categoryId } : {}),
         ...(sourceItemIds ? { id: { in: sourceItemIds } } : {}),
         ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { sku: { contains: q, mode: "insensitive" } }, { brand: { contains: q, mode: "insensitive" } }, { partNumber: { contains: q, mode: "insensitive" } }] } : {}),
+        ...(filters.modelId ? { AND: [{ OR: [{ compatibleModelIds: { has: filters.modelId } }, { compatibleModelIds: { isEmpty: true }, compatibleModels: null }] }] } : {}),
       },
       include: { category: { select: { name: true } }, stocks: { select: { branchId: true, quantity: true } } },
       orderBy: { name: "asc" },
       take: 2000,
     }),
-    prisma.partCategory.findMany({ where: { organizationId, type }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.supplier.findMany({ where: { organizationId, kind: { in: ["PARTS", "BOTH"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.vendor.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.sparePart.findMany({ where: { organizationId, type }, select: { sku: true } }),
+    () => prisma.partCategory.findMany({ where: { organizationId, type }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.supplier.findMany({ where: { organizationId, kind: { in: ["PARTS", "BOTH"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.vendor.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.sparePart.findMany({ where: { organizationId, type }, select: { sku: true } }),
+    () => prisma.vehicleModel.findMany({ where: { organizationId }, select: { id: true, brand: true, modelName: true }, orderBy: [{ brand: "asc" }, { modelName: "asc" }] }),
   ])
 
   const restricted = isBranchRestricted(user)
@@ -121,6 +131,7 @@ export async function getPartsCatalogue(kind: PartKind, filters: PartsCatalogueF
       categoryName: i.category?.name ?? null,
       brand: i.brand,
       compatibleModels: i.compatibleModels,
+      compatibleModelIds: i.compatibleModelIds,
       unit: i.unit,
       listPrice: i.listPrice,
       avgCost: owner ? i.avgCost : null,
@@ -141,6 +152,7 @@ export async function getPartsCatalogue(kind: PartKind, filters: PartsCatalogueF
       ...suppliers.map((s) => ({ id: `S:${s.id}`, name: s.name, kind: "supplier" as const })),
       ...vendors.map((v) => ({ id: `V:${v.id}`, name: v.name, kind: "vendor" as const })),
     ],
+    models: models.map((m) => ({ id: m.id, name: `${m.brand} ${m.modelName}` })),
     nextSku: suggestSku(type, allSkus.map((s) => s.sku)),
     canEdit: user.role === "OrgAdmin" || user.role === "SuperAdmin" || (user.permissions ?? []).includes("MANAGE_PARTS_CATALOGUE"),
     isOwner: owner,
@@ -155,7 +167,10 @@ const itemSchema = z.object({
   partNumber: z.string().trim().max(80).nullish(),
   categoryId: z.string().trim().min(1).nullish(),
   brand: z.string().trim().max(80).nullish(),
+  /** Legacy free text: kept only while some old names are still unmapped. */
   compatibleModels: z.string().trim().max(300).nullish(),
+  /** Catalogue model ids; empty = universal. */
+  compatibleModelIds: z.array(z.string().trim().min(1)).max(200).default([]),
   unit: z.string().trim().min(1).max(20).default("pcs"),
   listPrice: z.number().finite().min(0).max(1_000_000_000).nullish(),
   price: z.number({ error: "Enter the selling price." }).finite().min(0, "Selling price cannot be negative.").max(1_000_000_000),
@@ -178,6 +193,11 @@ export async function savePartItem(input: PartItemInput): Promise<{ success: tru
     const data = itemSchema.parse(input)
     const type = PART_KINDS[data.kind].type
     const categoryId = await assertCategory(user.organizationId, data.categoryId, type)
+    const compatibleModelIds = [...new Set(data.compatibleModelIds)]
+    if (compatibleModelIds.length > 0) {
+      const found = await prisma.vehicleModel.count({ where: { organizationId: user.organizationId, id: { in: compatibleModelIds } } })
+      if (found !== compatibleModelIds.length) throw new Error("One of the compatible bike models was not found.")
+    }
     const fields = {
       sku: data.sku,
       name: data.name,
@@ -185,6 +205,7 @@ export async function savePartItem(input: PartItemInput): Promise<{ success: tru
       categoryId,
       brand: data.brand || null,
       compatibleModels: data.compatibleModels || null,
+      compatibleModelIds,
       unit: data.unit,
       listPrice: data.listPrice ?? null,
       price: data.price,

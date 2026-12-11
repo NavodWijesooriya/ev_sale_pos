@@ -278,12 +278,15 @@ export interface PartsStockReportRow {
 export interface PartsStockReport {
   branchId: string
   branches: Array<{ id: string; name: string }>
+  /** Catalogue bike models for the Model filter. */
+  models: Array<{ id: string; name: string }>
+  modelId: string
   isOwner: boolean
   rows: PartsStockReportRow[]
   totals: { items: number; quantity: number; valuation: number | null; low: number; slowMoving: number }
 }
 
-export async function getPartsStockReport(filters: { branchId?: string; type?: "SPARE_PART" | "ACCESSORY" | "" } = {}): Promise<PartsStockReport> {
+export async function getPartsStockReport(filters: { branchId?: string; type?: "SPARE_PART" | "ACCESSORY" | ""; modelId?: string } = {}): Promise<PartsStockReport> {
   const user = await requireAnyPermission("VIEW_REPORTS", "MANAGE_PARTS_STOCK", "MANAGE_PARTS_CATALOGUE")
   const owner = isOwner(user)
   const organizationId = user.organizationId
@@ -292,8 +295,16 @@ export async function getPartsStockReport(filters: { branchId?: string; type?: "
   const branchId = restricted ? (user.branchId as string) : branches.some((b) => b.id === filters.branchId) ? (filters.branchId as string) : ""
   const type = filters.type === "SPARE_PART" || filters.type === "ACCESSORY" ? filters.type : undefined
 
+  const models = (await prisma.vehicleModel.findMany({ where: { organizationId }, select: { id: true, brand: true, modelName: true }, orderBy: [{ brand: "asc" }, { modelName: "asc" }] })).map((m) => ({ id: m.id, name: `${m.brand} ${m.modelName}` }))
+  const modelId = models.some((m) => m.id === filters.modelId) ? (filters.modelId as string) : ""
   const items = await prisma.sparePart.findMany({
-    where: { organizationId, isActive: true, ...(type ? { type } : {}) },
+    where: {
+      organizationId,
+      isActive: true,
+      ...(type ? { type } : {}),
+      // Parts that fit the model, plus universal ones.
+      ...(modelId ? { AND: [{ OR: [{ compatibleModelIds: { has: modelId } }, { compatibleModelIds: { isEmpty: true }, compatibleModels: null }] }] } : {}),
+    },
     select: { id: true, sku: true, name: true, type: true, unit: true, reorderLevel: true, price: true, avgCost: true, category: { select: { name: true } }, stocks: { select: { branchId: true, quantity: true } } },
     orderBy: { name: "asc" },
     take: 3000,
@@ -330,6 +341,8 @@ export async function getPartsStockReport(filters: { branchId?: string; type?: "
   return {
     branchId,
     branches,
+    models,
+    modelId,
     isOwner: owner,
     rows,
     totals: {

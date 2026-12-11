@@ -1,5 +1,6 @@
 "use server"
 
+import { allLimited } from "@/lib/db-concurrency"
 import { revalidatePath } from "next/cache"
 import { randomUUID } from "node:crypto"
 import { prisma } from "@/lib/prisma"
@@ -144,12 +145,12 @@ export async function createNewSale(
     // used to push the whole checkout past the interactive-transaction timeout). The vehicle and advance
     // guards below are compare-and-set updates inside the transaction, so a stale read here can never
     // sell a bike twice or use an advance twice.
-    const [customer, vehicle, financeCompany, insuranceCompany, pendingAdvance, chargeSettings, activeFreeItems, financeOffice, insuranceOffice] = await Promise.all([
-      prisma.customer.findFirst({
+    const [customer, vehicle, financeCompany, insuranceCompany, pendingAdvance, chargeSettings, activeFreeItems, financeOffice, insuranceOffice] = await allLimited([
+      () => prisma.customer.findFirst({
         where: { id: data.customerId, organizationId },
         select: { id: true },
       }),
-      prisma.vehicle.findFirst({
+      () => prisma.vehicle.findFirst({
         where: {
           id: data.vehicleId,
           organizationId,
@@ -159,19 +160,19 @@ export async function createNewSale(
         },
         include: { vehicleModel: true, supplierPayable: { select: { unitPrice: true } } },
       }),
-      financeCompanyId
+      () => financeCompanyId
         ? prisma.financeCompany.findFirst({
             where: { id: financeCompanyId, organizationId },
             select: { id: true, name: true, defaultCommissionRate: true },
           })
         : Promise.resolve(null),
-      insuranceCompanyId
+      () => insuranceCompanyId
         ? prisma.insuranceCompany.findFirst({
             where: { id: insuranceCompanyId, organizationId },
             select: { id: true, fullInsuranceCommission: true },
           })
         : Promise.resolve(null),
-      advancePaymentId
+      () => advancePaymentId
         ? prisma.advancePayment.findFirst({
             where: {
               id: advancePaymentId,
@@ -182,16 +183,16 @@ export async function createNewSale(
             select: { id: true, amount: true, tinNumber: true, vehicleId: true },
           })
         : Promise.resolve(null),
-      loadSaleChargeSettings(prisma, organizationId),
-      loadActiveFreeItems(prisma, organizationId),
+      () => loadSaleChargeSettings(prisma, organizationId),
+      () => loadActiveFreeItems(prisma, organizationId),
       // The office must be an active office of the company that was chosen.
-      financeOfficeId && financeCompanyId
+      () => financeOfficeId && financeCompanyId
         ? prisma.companyOffice.findFirst({
             where: { id: financeOfficeId, financeCompanyId, organizationId, isActive: true },
             select: { id: true, name: true },
           })
         : Promise.resolve(null),
-      insuranceOfficeId && insuranceCompanyId
+      () => insuranceOfficeId && insuranceCompanyId
         ? prisma.companyOffice.findFirst({
             where: { id: insuranceOfficeId, insuranceCompanyId, organizationId, isActive: true },
             select: { id: true, name: true },
@@ -449,9 +450,9 @@ export async function getPOSInitialData() {
   try {
     const { organizationId, user } = await requireAuthOrg()
 
-    const [vehicles, customers, branches, staff] = await Promise.all([
+    const [vehicles, customers, branches, staff] = await allLimited([
       // Only AVAILABLE (in stock) vehicles for this organization (and the user's branch, if assigned)
-      prisma.vehicle.findMany({
+      () => prisma.vehicle.findMany({
         where: {
           organizationId,
           ...branchFilter(user),
@@ -469,7 +470,7 @@ export async function getPOSInitialData() {
       }),
 
       // Existing customers for quick auto-complete
-      prisma.customer.findMany({
+      () => prisma.customer.findMany({
         where: {
           organizationId,
           customerType: { in: [CustomerType.CRM, CustomerType.SALE] },
@@ -478,13 +479,13 @@ export async function getPOSInitialData() {
       }),
 
       // Dealership branches
-      prisma.branch.findMany({
+      () => prisma.branch.findMany({
         where: { organizationId, ...(branchFilter(user).branchId ? { id: branchFilter(user).branchId } : {}) },
         orderBy: { name: "asc" },
       }),
 
       // Active staff members for commission recipient dropdown
-      prisma.user.findMany({
+      () => prisma.user.findMany({
         where: { organizationId, isActive: true },
         select: { id: true, name: true, email: true, role: true },
         orderBy: { name: "asc" },

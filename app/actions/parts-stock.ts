@@ -2,6 +2,7 @@
 
 /** Spare parts / accessories stock per branch: overview, valuation (owner), adjustments, transfers and the movement ledger. */
 
+import { allLimited } from "@/lib/db-concurrency"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { recordAudit } from "@/lib/audit"
@@ -16,6 +17,7 @@ export interface PartStockRow {
   sku: string
   name: string
   categoryName: string | null
+  compatibleModelIds: string[]
   unit: string
   reorderLevel: number
   price: number
@@ -29,6 +31,7 @@ export interface PartStockRow {
 export interface PartsStockOverview {
   branches: Array<{ id: string; name: string }>
   categories: Array<{ id: string; name: string }>
+  models: Array<{ id: string; name: string }>
   rows: PartStockRow[]
   /** Owner only: quantity x weighted average cost. */
   valuation: { byBranch: Array<{ branchId: string; branchName: string; quantity: number; value: number }>; totalValue: number } | null
@@ -42,6 +45,8 @@ export interface PartsStockFilters {
   branchId?: string
   categoryId?: string
   lowStock?: boolean
+  /** Parts that fit this bike model (plus universal ones). */
+  modelId?: string
 }
 
 const viewer = () => requireAnyPermission("MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK")
@@ -68,21 +73,23 @@ export async function getPartsStock(kind: PartKind, filters: PartsStockFilters =
   const q = filters.q?.trim()
   const scopeBranch = restricted ? (user.branchId as string) : filters.branchId || null
 
-  const [branches, categories, items] = await Promise.all([
-    prisma.branch.findMany({ where: { organizationId, ...(restricted ? { id: user.branchId as string } : {}) }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.partCategory.findMany({ where: { organizationId, type }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.sparePart.findMany({
+  const [branches, categories, items, models] = await allLimited([
+    () => prisma.branch.findMany({ where: { organizationId, ...(restricted ? { id: user.branchId as string } : {}) }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.partCategory.findMany({ where: { organizationId, type }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.sparePart.findMany({
       where: {
         organizationId,
         type,
         isActive: true,
         ...(filters.categoryId ? { categoryId: filters.categoryId } : {}),
+        ...(filters.modelId ? { AND: [{ OR: [{ compatibleModelIds: { has: filters.modelId } }, { compatibleModelIds: { isEmpty: true }, compatibleModels: null }] }] } : {}),
         ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { sku: { contains: q, mode: "insensitive" } }, { brand: { contains: q, mode: "insensitive" } }] } : {}),
       },
       include: { category: { select: { name: true } }, stocks: { select: { branchId: true, quantity: true } } },
       orderBy: { name: "asc" },
       take: 2000,
     }),
+    () => prisma.vehicleModel.findMany({ where: { organizationId }, select: { id: true, brand: true, modelName: true }, orderBy: [{ brand: "asc" }, { modelName: "asc" }] }),
   ])
   const allowed = new Set(branches.map((b) => b.id))
 
@@ -95,6 +102,7 @@ export async function getPartsStock(kind: PartKind, filters: PartsStockFilters =
       sku: i.sku,
       name: i.name,
       categoryName: i.category?.name ?? null,
+      compatibleModelIds: i.compatibleModelIds,
       unit: i.unit,
       reorderLevel: i.reorderLevel,
       price: i.price,
@@ -123,6 +131,7 @@ export async function getPartsStock(kind: PartKind, filters: PartsStockFilters =
   return {
     branches,
     categories,
+    models: models.map((m) => ({ id: m.id, name: `${m.brand} ${m.modelName}` })),
     rows: filters.lowStock ? rows.filter((r) => r.low) : rows,
     valuation,
     canManage: hasPermission(user, "MANAGE_PARTS_STOCK"),

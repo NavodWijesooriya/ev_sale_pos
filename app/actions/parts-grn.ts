@@ -8,6 +8,7 @@
  * Voiding reverses the stock (refused when it would go negative) and needs a reason.
  */
 
+import { allLimited } from "@/lib/db-concurrency"
 import { Prisma } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
@@ -87,12 +88,12 @@ export async function getGrnFormData(kind: PartKind): Promise<GrnFormData> {
   const organizationId = user.organizationId
   const owner = isOwner(user)
   const restricted = isBranchRestricted(user)
-  const [defaults, branches, suppliers, vendors, items] = await Promise.all([
-    loadOrgPartsDefaults(prisma, organizationId),
-    prisma.branch.findMany({ where: { organizationId, ...(restricted ? { id: user.branchId as string } : {}) }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.supplier.findMany({ where: { organizationId }, orderBy: { name: "asc" } }),
-    prisma.vendor.findMany({ where: { organizationId, isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.sparePart.findMany({ where: { organizationId, type: PART_KINDS[kind].type, isActive: true }, select: { id: true, sku: true, name: true, unit: true, price: true, listPrice: true }, orderBy: { name: "asc" } }),
+  const [defaults, branches, suppliers, vendors, items] = await allLimited([
+    () => loadOrgPartsDefaults(prisma, organizationId),
+    () => prisma.branch.findMany({ where: { organizationId, ...(restricted ? { id: user.branchId as string } : {}) }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.supplier.findMany({ where: { organizationId }, orderBy: { name: "asc" } }),
+    () => prisma.vendor.findMany({ where: { organizationId, isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.sparePart.findMany({ where: { organizationId, type: PART_KINDS[kind].type, isActive: true }, select: { id: true, sku: true, name: true, unit: true, price: true, listPrice: true }, orderBy: { name: "asc" } }),
   ])
   return {
     branches,
@@ -375,8 +376,8 @@ export async function getPartsGrns(kind: PartKind, filters: PartsGrnFilters = {}
     ...(from || to ? { grnDate: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
     ...(q ? { OR: [{ grnNumber: { contains: q, mode: "insensitive" } }, { invoiceNo: { contains: q, mode: "insensitive" } }, { sourceName: { contains: q, mode: "insensitive" } }] } : {}),
   }
-  const [grns, suppliers, vendors, branches] = await Promise.all([
-    prisma.partsGrn.findMany({
+  const [grns, suppliers, vendors, branches] = await allLimited([
+    () => prisma.partsGrn.findMany({
       where,
       include: {
         branch: { select: { name: true } },
@@ -386,9 +387,9 @@ export async function getPartsGrns(kind: PartKind, filters: PartsGrnFilters = {}
       orderBy: [{ grnDate: "desc" }, { createdAt: "desc" }],
       take: 500,
     }),
-    prisma.supplier.findMany({ where: { organizationId, kind: { in: ["PARTS", "BOTH"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.vendor.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-    prisma.branch.findMany({ where: { organizationId, ...(restricted ? { id: user.branchId as string } : {}) }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.supplier.findMany({ where: { organizationId, kind: { in: ["PARTS", "BOTH"] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.vendor.findMany({ where: { organizationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    () => prisma.branch.findMany({ where: { organizationId, ...(restricted ? { id: user.branchId as string } : {}) }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ])
   const today = todayKeyColombo()
   return {

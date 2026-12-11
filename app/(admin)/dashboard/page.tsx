@@ -1,3 +1,4 @@
+import { allLimited } from "@/lib/db-concurrency"
 import { connection } from "next/server"
 import { redirect } from "next/navigation"
 import { VehicleStatus } from "@prisma/client"
@@ -85,36 +86,36 @@ export default async function DashboardPage() {
     financeReceivables,
     totalSalesCount,
     recentSalesRaw,
-  ] = await Promise.all([
-    prisma.vehicle.count({
+  ] = await allLimited([
+    () => prisma.vehicle.count({
       where: {
         ...scope,
         status: VehicleStatus.AVAILABLE,
       },
     }),
-    prisma.vehicle.count({
+    () => prisma.vehicle.count({
       where: scope,
     }),
-    prisma.sale.aggregate({
+    () => prisma.sale.aggregate({
       where: { ...scope, ...activeSale },
       _sum: { totalAmount: true },
       _count: true,
     }),
-    prisma.branch.count({
+    () => prisma.branch.count({
       where: { organizationId },
     }),
     // Money still owed by finance companies: finance records of this dealership (and branch) with a balance.
-    canSeeReceivables
+    () => canSeeReceivables
       ? prisma.financeDetail.aggregate({
           where: { sale: { ...scope, ...activeSale }, balanceAmount: { gt: EPSILON } },
           _count: true,
           _sum: { balanceAmount: true },
         })
       : Promise.resolve(null),
-    prisma.sale.count({
+    () => prisma.sale.count({
       where: { ...scope, ...activeSale },
     }),
-    prisma.sale.findMany({
+    () => prisma.sale.findMany({
       where: { ...scope, ...activeSale },
       take: 6,
       orderBy: { saleDate: "desc" },
