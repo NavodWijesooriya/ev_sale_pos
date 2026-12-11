@@ -5,7 +5,7 @@ import Link from "next/link"
 import { ArrowLeft, Download, Printer } from "lucide-react"
 import { toast } from "sonner"
 import { CancelPartsSaleButton } from "@/components/sales/cancel-parts-sale-button"
-import { brandVars, InvoiceStyles, LetterheadBottom, LetterheadFrame, LetterheadTop, letterheadColors } from "@/components/sales/invoice-styles"
+import { brandVars, InvoiceStyles, LetterheadBottom, LetterheadFrame, LetterheadTop, letterheadColors, useA4PrintFit } from "@/components/sales/invoice-styles"
 import { Button } from "@/components/ui/button"
 import { formatLKR } from "@/lib/currency"
 import { downloadDocumentPdf } from "@/lib/download-document-pdf"
@@ -35,6 +35,7 @@ type Layout = "RECEIPT" | "A4"
 /** Parts & accessories only sale: a compact 80 mm receipt by default, with an A4 invoice option (print and PDF). */
 export function PartsSaleInvoice({ sale, canCancel }: { sale: PartsSaleInvoiceData; canCancel: boolean }) {
   const documentRef = React.useRef<HTMLDivElement>(null)
+  useA4PrintFit(documentRef)
   const [layout, setLayout] = React.useState<Layout>("RECEIPT")
   const [downloading, setDownloading] = React.useState(false)
   const org = sale.organization

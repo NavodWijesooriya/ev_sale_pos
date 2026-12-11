@@ -118,6 +118,8 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
         select: {
           id: true,
           name: true,
+          headOfficeAddress: true,
+          contactNo: true,
         },
       },
       advancePayment: {
