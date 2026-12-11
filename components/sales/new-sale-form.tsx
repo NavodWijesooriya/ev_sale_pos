@@ -897,6 +897,7 @@ export function NewSaleForm({
                 items={partItems}
                 branchId={selectedVehicle?.branchId ?? null}
                 branchName={selectedVehicle?.branch.name ?? null}
+                bikeModelId={selectedVehicle?.vehicleModel.id ?? null}
                 drafts={partDrafts}
                 onChange={setPartDrafts}
                 disabledReason={

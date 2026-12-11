@@ -174,3 +174,21 @@ export function suggestSku(type: PartItemTypeKey, existing: readonly string[]): 
 }
 
 export const CSV_COLUMNS = ["SKU", "Name", "Category", "Brand", "Part number", "Compatible models", "Unit", "List price", "Selling price", "Reorder level", "Active"] as const
+
+/** Units offered in the item dialog. Anything else is typed in with "Other…". */
+export const PART_UNITS = ["pcs", "set", "pair", "litre", "metre", "kg"] as const
+
+/**
+ * Fit of a part for a bike model, used to order the parts picker on a bike sale:
+ * 0 = made for that model, 1 = universal (no models chosen and no old free-text note), 2 = other.
+ */
+export function partFitRank(item: { compatibleModelIds: string[]; legacyCompatibleModels?: string | null }, modelId: string | null | undefined): 0 | 1 | 2 {
+  if (modelId && item.compatibleModelIds.includes(modelId)) return 0
+  if (item.compatibleModelIds.length === 0 && !item.legacyCompatibleModels) return 1
+  return 2
+}
+
+/** Model filter on the items / stock lists: parts that fit the model, plus universal ones. */
+export function partFitsModel(item: { compatibleModelIds: string[]; legacyCompatibleModels?: string | null }, modelId: string): boolean {
+  return partFitRank(item, modelId) < 2
+}

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { formatLKR } from "@/lib/currency"
+import { partFitRank } from "@/lib/parts"
 import { isDiscountedLine, lineTotalOf, netUnitPrice, type PartLineInput, type PosPartItem } from "@/lib/parts-sale"
 
 /** A line as the cashier is editing it (text fields, so a half-typed number is never lost). */
@@ -70,20 +71,24 @@ interface PartsPickerProps {
   drafts: PartDraft[]
   onChange: (drafts: PartDraft[]) => void
   disabledReason?: string | null
+  /** Model of the bike being sold: parts for it are listed first, then universal parts, then the rest. */
+  bikeModelId?: string | null
 }
 
-export function PartsPicker({ items, branchId, branchName, drafts, onChange, disabledReason }: PartsPickerProps) {
+export function PartsPicker({ items, branchId, branchName, drafts, onChange, disabledReason, bikeModelId }: PartsPickerProps) {
   const [tab, setTab] = React.useState<(typeof TABS)[number]["key"]>("ALL")
   const [query, setQuery] = React.useState("")
   const stockOf = (item: PosPartItem) => (branchId ? (item.stock[branchId] ?? 0) : 0)
 
   const results = React.useMemo(() => {
     const q = query.trim().toLowerCase()
-    return items
+    const matches = items
       .filter((item) => tab === "ALL" || item.type === tab)
       .filter((item) => !q || [item.sku, item.name, item.categoryName ?? "", item.brand ?? ""].some((v) => v.toLowerCase().includes(q)))
-      .slice(0, 40)
-  }, [items, tab, query])
+    // Fit first (stable sort: the name order from the server is kept inside each group).
+    const ranked = bikeModelId ? matches.map((item) => ({ item, rank: partFitRank(item, bikeModelId) })).sort((a, b) => a.rank - b.rank) : matches.map((item) => ({ item, rank: 2 as const }))
+    return ranked.slice(0, 40)
+  }, [items, tab, query, bikeModelId])
 
   function add(item: PosPartItem) {
     const existing = drafts.find((d) => d.itemId === item.id)
@@ -131,7 +136,7 @@ export function PartsPicker({ items, branchId, branchName, drafts, onChange, dis
           </p>
         ) : (
           <ul className="divide-y">
-            {results.map((item) => {
+            {results.map(({ item, rank }) => {
               const stock = stockOf(item)
               return (
                 <li key={item.id} className="flex items-center gap-3 px-3 py-2 text-sm">
@@ -140,6 +145,7 @@ export function PartsPicker({ items, branchId, branchName, drafts, onChange, dis
                     <p className="truncate text-xs text-muted-foreground">
                       {item.sku}
                       {item.categoryName ? ` · ${item.categoryName}` : ""} · {item.type === "SPARE_PART" ? "Spare part" : "Accessory"}
+                      {bikeModelId && rank === 0 ? " · Fits this bike" : bikeModelId && rank === 1 ? " · Universal" : ""}
                     </p>
                   </div>
                   <span className="shrink-0 tabular-nums text-sm">{formatLKR(item.price)}</span>
