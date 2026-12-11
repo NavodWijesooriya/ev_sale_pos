@@ -2,6 +2,7 @@
 
 import { CancelledBadge, ShowCancelledToggle } from "@/components/sales/cancelled-badge"
 import * as React from "react"
+import Link from "next/link"
 import { batchOfUnit, matchesBatch } from "@/lib/batch"
 import { Download, Eye, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -18,6 +19,14 @@ import { formatLKR } from "@/lib/currency"
 import { downloadCsv } from "@/lib/csv"
 import { colomboDateKey } from "@/lib/dates"
 import { emptyDateFilter, isDateFilterActive, matchesDateFilter, type DateFilter } from "@/lib/date-filter"
+import { DO_STAGE_LABELS } from "@/lib/documents"
+import {
+  BADGE_TONE_CLASSES,
+  DO_BADGE,
+  paymentMethodLabel,
+  rmvBadge,
+  type BadgeTone,
+} from "@/lib/sales-history-status"
 import { DateFilterFields } from "@/components/shared/date-filter-fields"
 import {
 
@@ -27,18 +36,72 @@ import {
 
 interface SalesHistoryTableProps {
   sales: SalesHistoryInvoice[]
+  /** Received Documents access: without it the badges show but do not link. */
+  canOpenDocuments?: boolean
 }
 
 const modelOf = (sale: SalesHistoryInvoice) =>
   sale.items.map(({ vehicle }) => `${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName}`).join(", ")
 
-export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
+const isCancelled = (sale: SalesHistoryInvoice) => sale.status === "CANCELLED"
+/** Finance sale whose Delivery Order is not recorded yet. */
+const isPendingDo = (sale: SalesHistoryInvoice) => sale.doStage === "AWAITING_DO"
+/** Bike not handed over yet (documents, RMV or plate/CR still outstanding). */
+const isPendingRmv = (sale: SalesHistoryInvoice) => !isCancelled(sale) && sale.rmv?.key !== "HANDED_OVER"
+
+function StatusBadge({ label, tone, href, title }: { label: string; tone: BadgeTone; href?: string; title?: string }) {
+  const className = `inline-flex w-fit items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${BADGE_TONE_CLASSES[tone]}`
+  return href ? (
+    <Link href={href} title={title} className={`${className} hover:opacity-80`}>
+      {label}
+    </Link>
+  ) : (
+    <span title={title} className={className}>
+      {label}
+    </span>
+  )
+}
+
+function FilterChip({
+  active,
+  onClick,
+  label,
+  count,
+  testId,
+}: {
+  active: boolean
+  onClick: () => void
+  label: string
+  count: number
+  testId: string
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-pressed={active}
+      onClick={onClick}
+      className={`inline-flex h-9 items-center gap-2 rounded-full border px-3 text-xs font-medium transition-colors ${
+        active ? "border-primary bg-primary text-primary-foreground" : "bg-background text-muted-foreground hover:bg-muted"
+      }`}
+    >
+      {label}
+      <span className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${active ? "bg-primary-foreground/20" : "bg-muted"}`}>
+        {count}
+      </span>
+    </button>
+  )
+}
+
+export function SalesHistoryTable({ sales, canOpenDocuments = false }: SalesHistoryTableProps) {
   const [query, setQuery] = React.useState("")
   const [dates, setDates] = React.useState<DateFilter>(emptyDateFilter)
   const [showCancelled, setShowCancelled] = React.useState(true)
+  const [pendingDo, setPendingDo] = React.useState(false)
+  const [pendingRmv, setPendingRmv] = React.useState(false)
   const [selectedSale, setSelectedSale] = React.useState<SalesHistoryInvoice | null>(null)
 
-  const filteredSales = React.useMemo(() => {
+  const baseSales = React.useMemo(() => {
     const search = query.trim().toLocaleLowerCase()
     return sales.filter((sale) => {
       if (!showCancelled && sale.status === "CANCELLED") return false
@@ -57,12 +120,20 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
       )
     })
   }, [query, dates, sales, showCancelled])
+
+  // The chip counts follow the search and dates: they say how many of THOSE sales are pending.
+  const pendingDoCount = baseSales.filter(isPendingDo).length
+  const pendingRmvCount = baseSales.filter(isPendingRmv).length
+  const filteredSales = React.useMemo(
+    () => baseSales.filter((sale) => (!pendingDo || isPendingDo(sale)) && (!pendingRmv || isPendingRmv(sale))),
+    [baseSales, pendingDo, pendingRmv],
+  )
   const cancelledCount = sales.filter((sale) => sale.status === "CANCELLED").length
 
-  // The export is exactly what the table shows: same search, same dates.
+  // The export is exactly what the table shows: same search, same dates, same filters.
   function exportCsv() {
     const rows = [
-      ["Invoice No", "Status", "Date", "Customer", "Bike Model", "Chassis No", "Battery Serial No", "Total (Rs.)", "Advance Deducted (Rs.)", "Payment Method"],
+      ["Invoice No", "Status", "Date", "Customer", "Bike Model", "Chassis No", "Battery Serial No", "Total (Rs.)", "Advance Deducted (Rs.)", "Payment Method", "DO Status", "RMV Status"],
       ...filteredSales.map((sale) => [
         sale.invoiceNumber,
         sale.status === "CANCELLED" ? "CANCELLED" : "Completed",
@@ -73,7 +144,9 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
         sale.items.map(({ vehicle }) => vehicle.batterySerialNumber ?? "").join(", "),
         sale.totalAmount,
         sale.advancePayment?.amount ?? 0,
-        sale.paymentMethod ?? "",
+        sale.paymentMethod || sale.paymentType === "FINANCE" ? paymentMethodLabel(sale) : "",
+        sale.doStage ? DO_BADGE[sale.doStage].label : "",
+        rmvBadge(sale.rmv, isCancelled(sale)).label,
       ]),
     ]
     const range = dates.date || [dates.from, dates.to].filter(Boolean).join("_to_")
@@ -84,7 +157,7 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
     <>
       <div className="space-y-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
             <div className="relative w-full sm:w-72">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -96,6 +169,22 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
               />
             </div>
             <DateFilterFields value={dates} onChange={setDates} idPrefix="sales-history" />
+            <div className="flex flex-wrap items-center gap-2">
+              <FilterChip
+                testId="filter-pending-do"
+                label="Pending DO"
+                count={pendingDoCount}
+                active={pendingDo}
+                onClick={() => setPendingDo((value) => !value)}
+              />
+              <FilterChip
+                testId="filter-pending-rmv"
+                label="Pending RMV"
+                count={pendingRmvCount}
+                active={pendingRmv}
+                onClick={() => setPendingRmv((value) => !value)}
+              />
+            </div>
             <ShowCancelledToggle checked={showCancelled} onChange={setShowCancelled} count={cancelledCount} />
           </div>
           <Button
@@ -121,6 +210,8 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
                 <TableHead className="text-right">Total</TableHead>
                 <TableHead className="text-right">Advance Deducted</TableHead>
                 <TableHead>Payment Method</TableHead>
+                <TableHead>DO</TableHead>
+                <TableHead>RMV</TableHead>
                 <TableHead className="text-right">Invoice</TableHead>
               </TableRow>
             </TableHeader>
@@ -154,7 +245,24 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
                         ? `− ${formatLKR(sale.advancePayment.amount)}`
                         : "—"}
                     </TableCell>
-                    <TableCell>{sale.paymentMethod || "—"}</TableCell>
+                    <TableCell data-testid="sale-payment-method">{paymentMethodLabel(sale)}</TableCell>
+                    <TableCell data-testid="sale-do-status">
+                      {sale.doStage ? (
+                        <StatusBadge
+                          {...DO_BADGE[sale.doStage]}
+                          title={DO_STAGE_LABELS[sale.doStage]}
+                          href={canOpenDocuments ? `/dashboard/documents/delivery-orders?sale=${sale.id}` : undefined}
+                        />
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell data-testid="sale-rmv-status">
+                      <StatusBadge
+                        {...rmvBadge(sale.rmv, isCancelled(sale))}
+                        href={canOpenDocuments && !isCancelled(sale) ? `/dashboard/documents/rmv?sale=${sale.id}` : undefined}
+                      />
+                    </TableCell>
                     <TableCell className="text-right">
                       <Button
                         type="button"
@@ -171,10 +279,10 @@ export function SalesHistoryTable({ sales }: SalesHistoryTableProps) {
                 ))
               ) : (
                 <TableRow>
-                  <TableCell colSpan={8} className="h-28 text-center text-muted-foreground">
+                  <TableCell colSpan={10} className="h-28 text-center text-muted-foreground">
                     {sales.length
-                      ? isDateFilterActive(dates) || query.trim()
-                        ? "No sales match your search or dates."
+                      ? isDateFilterActive(dates) || query.trim() || pendingDo || pendingRmv
+                        ? "No sales match your search, dates or filters."
                         : "No sales match your search."
                       : "No sales have been recorded yet."}
                   </TableCell>
