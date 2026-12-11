@@ -33,7 +33,7 @@ export default async function ReportsPage() {
           ["/dashboard/reports/service-income", "Service income"],
           ["/dashboard/reports/parts-stock", "Parts & accessories stock"],
           ["/dashboard/reports/sales-by-model", "Sales by model"],
-          ...(isOwner(session.user) ? [["/dashboard/reports/profit-loss", "Profit & Loss"]] : []),
+          ...(isOwner(session.user) ? [["/dashboard/settings/profit-loss", "Profit & Loss"]] : []),
         ].map(([href, label]) => (
           <Link key={href} href={href} className="rounded-md border px-3 py-1.5 font-medium text-primary hover:bg-muted">
             {label}

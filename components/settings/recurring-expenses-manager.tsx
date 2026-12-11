@@ -4,7 +4,6 @@ import * as React from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { saveRecurringExpense, setRecurringExpenseActive } from "@/app/actions/expenses"
-import { SettingsPageHeader } from "@/components/settings/settings-page-header"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -57,7 +56,7 @@ export function RecurringExpensesManager({ recurring, categories, branches }: { 
 
   return (
     <div className="space-y-6">
-      <SettingsPageHeader page="recurring-expenses" actions={<Button type="button" onClick={() => setForm(blank())}>Add monthly expense</Button>} />
+      <div className="flex justify-end"><Button type="button" onClick={() => setForm(blank())}>Add monthly expense</Button></div>
       {form && (
         <Card>
           <CardHeader><CardTitle>{form.id ? "Edit monthly expense" : "New monthly expense"}</CardTitle></CardHeader>

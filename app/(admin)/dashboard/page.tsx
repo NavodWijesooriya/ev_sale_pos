@@ -298,7 +298,7 @@ export default async function DashboardPage() {
             icon: Coins,
             iconColor: monthProfit.net < 0 ? "text-red-500" : "text-emerald-500",
             bgColor: monthProfit.net < 0 ? "bg-red-500/10 border-red-500/20" : "bg-emerald-500/10 border-emerald-500/20",
-            href: "/dashboard/reports/profit-loss",
+            href: "/dashboard/settings/profit-loss",
           },
         ]
       : []),

@@ -30,7 +30,7 @@ export function ProfitLossView({ report }: { report: PnlReport }) {
     const query = new URLSearchParams()
     const merged = { from: report.from, to: report.to, branch: report.branchId, basis: report.basis, ...next }
     for (const [key, value] of Object.entries(merged)) if (value) query.set(key, value)
-    router.push(`/dashboard/reports/profit-loss?${query.toString()}`)
+    router.push(`/dashboard/settings/profit-loss?${query.toString()}`)
   }
 
   async function open(line: PnlLine, monthKey: string) {

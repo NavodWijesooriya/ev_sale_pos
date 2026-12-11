@@ -4,7 +4,6 @@ import * as React from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { addExpenseCategory, renameExpenseCategory, setExpenseCategoryActive } from "@/app/actions/expenses"
-import { SettingsPageHeader } from "@/components/settings/settings-page-header"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -35,7 +34,6 @@ export function ExpenseCategoriesManager({ initial }: { initial: ExpenseCategory
 
   return (
     <div className="space-y-6">
-      <SettingsPageHeader page="expense-categories" />
       <Card>
         <CardHeader>
           <CardTitle>Categories</CardTitle>

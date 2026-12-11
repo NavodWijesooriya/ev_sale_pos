@@ -105,7 +105,7 @@ export function ExpensesView({ data, filters }: { data: ExpensesData; filters: {
     const query = new URLSearchParams()
     const merged = { month: data.month, branch: filters.branch, category: filters.categoryId, ...next }
     for (const [key, value] of Object.entries(merged)) if (value) query.set(key, value)
-    router.push(`/dashboard/finance/expenses?${query.toString()}`)
+    router.push(`/dashboard/settings/expenses?${query.toString()}`)
   }
 
   function startAdd() {

@@ -17,7 +17,7 @@ import {
   Users,
   Wallet,
   Receipt,
-  Repeat,
+  TrendingUp,
   type LucideIcon,
 } from "lucide-react"
 import { hasPermission, isOwner, type PermissionSubject } from "@/lib/permissions"
@@ -37,8 +37,8 @@ export type SettingsKey =
   | "commissions"
   | "supplier-commission"
   | "free-items"
-  | "expense-categories"
-  | "recurring-expenses"
+  | "expenses"
+  | "profit-loss"
   | "parts"
   | "branches"
   | "vehicle-models"
@@ -154,19 +154,19 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         canAccess: (user) => hasPermission(user, "ACCESS_SETTINGS"),
       },
       {
-        key: "expense-categories",
-        title: "Expense Categories",
-        href: "/dashboard/settings/expense-categories",
+        key: "expenses",
+        title: "Expenses",
+        href: "/dashboard/settings/expenses",
         icon: Receipt,
-        description: "The categories used when recording expenses (rent, electricity, ...). Owner only.",
+        description: "Record the dealership's running costs; manage expense categories and monthly expenses. Owner only.",
         canAccess: ownerOnly,
       },
       {
-        key: "recurring-expenses",
-        title: "Recurring Expenses",
-        href: "/dashboard/settings/recurring-expenses",
-        icon: Repeat,
-        description: "Monthly costs such as rent. They show under Due this month on the Expenses page; nothing is recorded until you press Record payment. Owner only.",
+        key: "profit-loss",
+        title: "Profit & Loss",
+        href: "/dashboard/settings/profit-loss",
+        icon: TrendingUp,
+        description: "Monthly income, expenses and net profit. Owner only.",
         canAccess: ownerOnly,
       },
       {

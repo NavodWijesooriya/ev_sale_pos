@@ -333,7 +333,7 @@ export async function getPnlDrilldown(input: { line: string; month: string; bran
     }
     case "otherIncome": {
       const rows = await prisma.otherIncome.findMany({ where: { organizationId, status: "ACTIVE", incomeDate: { gte: start, lte: end }, ...branchWhere }, orderBy: { incomeDate: "desc" } })
-      return finish("Other income", rows.map((r) => ({ date: day(r.incomeDate), reference: r.reference ?? "", description: `${r.description} (${r.branchName ?? "All branches"})`, amount: r.amount, href: "/dashboard/finance/expenses" })))
+      return finish("Other income", rows.map((r) => ({ date: day(r.incomeDate), reference: r.reference ?? "", description: `${r.description} (${r.branchName ?? "All branches"})`, amount: r.amount, href: "/dashboard/settings/expenses" })))
     }
     case "salaries":
     case "staffCommission": {
@@ -372,7 +372,7 @@ export async function getPnlDrilldown(input: { line: string; month: string; bran
       const category = await prisma.expenseCategory.findFirst({ where: { id: categoryId, organizationId }, select: { name: true } })
       if (!category) throw new Error("Unknown line.")
       const rows = await prisma.expense.findMany({ where: { organizationId, categoryId, status: "ACTIVE", expenseDate: { gte: start, lte: end }, ...branchWhere }, orderBy: { expenseDate: "desc" } })
-      return finish(category.name, rows.map((r) => ({ date: day(r.expenseDate), reference: r.reference ?? "", description: `${r.description}${r.paidTo ? ` - ${r.paidTo}` : ""} (${r.branchName ?? "All branches"})`, amount: r.amount, href: `/dashboard/finance/expenses?month=${month}` })))
+      return finish(category.name, rows.map((r) => ({ date: day(r.expenseDate), reference: r.reference ?? "", description: `${r.description}${r.paidTo ? ` - ${r.paidTo}` : ""} (${r.branchName ?? "All branches"})`, amount: r.amount, href: `/dashboard/settings/expenses?month=${month}` })))
     }
   }
 }

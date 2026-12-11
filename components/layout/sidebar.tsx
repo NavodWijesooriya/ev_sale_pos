@@ -89,8 +89,6 @@ export const navigationItems: NavItem[] = [
       // The pages and server actions below are owner-only.
       { title: "Commission Reports", href: "/dashboard/finance/commissions", ownerOnly: true },
       { title: "Income Report", href: "/dashboard/reports/income", ownerOnly: true },
-      { title: "Expenses", href: "/dashboard/finance/expenses", ownerOnly: true },
-      { title: "Profit & Loss", href: "/dashboard/reports/profit-loss", ownerOnly: true },
       { title: "Finance Companies", href: "/dashboard/finance/companies", ownerOnly: true },
       { title: "Insurance Companies", href: "/dashboard/finance/insurance", ownerOnly: true },
     ],
