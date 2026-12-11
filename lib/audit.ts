@@ -17,6 +17,7 @@ export type AuditAction =
   | "RMV_DOCUMENT_CHANGED"
   | "DEALERSHIP_DOMAIN_CHANGED"
   | "SUPPLIER_COMMISSION_SLABS_CHANGED"
+  | "SUPPLIER_TARGET_SET"
   | "SUPPLIER_TARGET_CHANGED"
   | "SUPPLIER_TARGETS_COPIED"
   | "SUPPLIER_COMMISSION_MONTH_CLOSED"
@@ -118,7 +119,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   RMV_DOCUMENT_CHANGED: "RMV document received / handed over",
   DEALERSHIP_DOMAIN_CHANGED: "Dealership custom domain changed (platform)",
   SUPPLIER_COMMISSION_SLABS_CHANGED: "Supplier commission slabs changed",
-  SUPPLIER_TARGET_CHANGED: "Supplier monthly target changed",
+  SUPPLIER_TARGET_SET: "Supplier monthly target set",
+  SUPPLIER_TARGET_CHANGED: "Supplier monthly target changed (locked target corrected)",
   SUPPLIER_TARGETS_COPIED: "Supplier targets copied from last month",
   SUPPLIER_COMMISSION_MONTH_CLOSED: "Supplier commission month closed",
   SUPPLIER_COMMISSION_MONTH_REOPENED: "Supplier commission month reopened",

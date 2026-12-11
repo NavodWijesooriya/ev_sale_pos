@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { AlertTriangle, ChevronDown, ChevronRight, Download, Handshake, Lock, LockOpen, LoaderCircle } from "lucide-react"
 import {
+  changeSupplierTarget,
   closeSupplierMonth,
   copyLastMonthTargets,
   editCommissionReceipt,
@@ -61,6 +62,7 @@ export function SupplierCommissionView({ statement, filters }: { statement: Comm
   const [open, setOpen] = React.useState<string | null>(null)
   const [bikes, setBikes] = React.useState<Record<string, CommissionBikeLine[] | "loading">>({})
   const [dialog, setDialog] = React.useState<ReceiptDialog | null>(null)
+  const [targetDialog, setTargetDialog] = React.useState<CommissionStatementRow | null>(null)
   const [monthAction, setMonthAction] = React.useState<{ kind: "close" | "reopen"; row: CommissionStatementRow } | null>(null)
 
   // The filter controls are plain inputs; each change reloads the page with the new query string.
@@ -228,8 +230,16 @@ export function SupplierCommissionView({ statement, filters }: { statement: Comm
                       <TableCell>{row.supplierName}</TableCell>
                       <TableCell className="text-right" data-testid="row-units">{row.unitsSold}</TableCell>
                       <TableCell className="text-right">
-                        {row.closed ? (
-                          row.targetUnits || "-"
+                        {row.closed || row.targetLocked ? (
+                          <span className="inline-flex items-center justify-end gap-1" data-testid="row-target-locked">
+                            <Lock className="size-3 text-muted-foreground" aria-label="Locked" />
+                            {row.targetUnits || "-"}
+                            {row.targetChanged && (
+                              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400" title="Corrected after it was first set. See the history in the details.">
+                                changed
+                              </span>
+                            )}
+                          </span>
                         ) : (
                           <Input
                             key={`${row.key}-${row.targetUnits}`}
@@ -323,7 +333,38 @@ export function SupplierCommissionView({ statement, filters }: { statement: Comm
                               </ul>
                             )}
                           </div>
-                          <div className="flex flex-wrap gap-2">
+                          <div>
+                            <p className="mb-1 text-sm font-medium">Target history</p>
+                            {row.targetHistory.length === 0 ? (
+                              <p className="text-sm text-muted-foreground">No recorded changes.</p>
+                            ) : (
+                              <ul className="space-y-0.5 text-sm" data-testid="target-history">
+                                {row.targetHistory.map((entry) => (
+                                  <li key={entry.id}>
+                                    <span className="text-muted-foreground">{new Date(entry.at).toLocaleString("en-GB", { timeZone: "Asia/Colombo" })} · {entry.userName} · </span>
+                                    {entry.description}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {row.targetLocked && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busy !== null || row.changeBlockedReason !== null}
+                                title={row.changeBlockedReason ?? undefined}
+                                onClick={() => setTargetDialog(row)}
+                                data-testid="change-target"
+                              >
+                                Change target
+                              </Button>
+                            )}
+                            {row.targetLocked && row.changeBlockedReason && (
+                              <span className="text-xs text-muted-foreground">{row.changeBlockedReason}</span>
+                            )}
                             {!row.closed && (
                               <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => run("copy", () => copyLastMonthTargets(row.month))}>
                                 Copy last month&apos;s targets
@@ -371,6 +412,10 @@ export function SupplierCommissionView({ statement, filters }: { statement: Comm
         </CardContent>
       </Card>
 
+      {targetDialog && (
+        <ChangeTargetDialog key={targetDialog.key} row={targetDialog} onClose={() => setTargetDialog(null)} onDone={() => { setTargetDialog(null); router.refresh() }} />
+      )}
+
       {dialog && <ReceiptDialogs key={`${dialog.kind}-${dialog.row.key}`} dialog={dialog} onClose={() => setDialog(null)} onDone={() => { setDialog(null); router.refresh() }} />}
 
       <Dialog open={Boolean(monthAction)} onOpenChange={(value) => !value && setMonthAction(null)}>
@@ -414,6 +459,60 @@ function SummaryCard({ label, value, hint, testId }: { label: string; value: str
         <p className="text-xs text-muted-foreground">{hint}</p>
       </CardContent>
     </Card>
+  )
+}
+
+function ChangeTargetDialog({ row, onClose, onDone }: { row: CommissionStatementRow; onClose: () => void; onDone: () => void }) {
+  const [value, setValue] = React.useState(String(row.targetUnits))
+  const [reason, setReason] = React.useState("")
+  const [saving, setSaving] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+
+  async function submit() {
+    setError(null)
+    const units = Number(value)
+    if (!Number.isInteger(units) || units < 1) return setError("The target must be a whole number of bikes (1 or more).")
+    if (units === row.targetUnits) return setError("The new target is the same as the current one.")
+    if (reason.trim().length < 3) return setError("Give a reason for the change.")
+    setSaving(true)
+    const result = await changeSupplierTarget({ supplierId: row.supplierId, month: row.month, targetUnits: units, reason })
+    setSaving(false)
+    if (result.success) {
+      toast.success("Target changed.")
+      onDone()
+    } else {
+      setError(result.error ?? "Could not change the target.")
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Change target</DialogTitle>
+          <DialogDescription>
+            {row.supplierName}, {row.monthLabel}: the target is locked at {row.targetUnits} bikes. The change is recorded in the audit log with your reason.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="ct-units">New target (bikes) *</Label>
+            <Input id="ct-units" type="number" min={1} step={1} value={value} onChange={(e) => setValue(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ct-reason">Reason *</Label>
+            <Input id="ct-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why is the target being changed?" />
+          </div>
+          {error && <p role="alert" className="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-sm text-red-600">{error}</p>}
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button type="button" onClick={submit} disabled={saving} data-testid="confirm-change-target">
+            {saving && <LoaderCircle className="size-4 animate-spin" />} Change target
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
