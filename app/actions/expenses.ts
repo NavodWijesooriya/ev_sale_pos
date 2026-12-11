@@ -42,7 +42,7 @@ function actorOf(user: AuthorizedUser) {
 }
 
 function refresh() {
-  for (const path of ["/dashboard", "/dashboard/finance/expenses", "/dashboard/reports/profit-loss", "/dashboard/settings/expense-categories"]) revalidatePath(path)
+  for (const path of ["/dashboard", "/dashboard/finance/expenses", "/dashboard/reports/profit-loss", "/dashboard/settings/expense-categories", "/dashboard/settings/recurring-expenses"]) revalidatePath(path)
 }
 
 /** "YYYY-MM-DD" -> noon UTC of that day (the same calendar day in UTC and in Sri Lanka). Future dates are refused. */

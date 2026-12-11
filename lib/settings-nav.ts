@@ -17,6 +17,7 @@ import {
   Users,
   Wallet,
   Receipt,
+  Repeat,
   type LucideIcon,
 } from "lucide-react"
 import { hasPermission, isOwner, type PermissionSubject } from "@/lib/permissions"
@@ -37,6 +38,7 @@ export type SettingsKey =
   | "supplier-commission"
   | "free-items"
   | "expense-categories"
+  | "recurring-expenses"
   | "parts"
   | "branches"
   | "vehicle-models"
@@ -130,14 +132,6 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         canAccess: ownerOnly,
       },
       {
-        key: "expense-categories",
-        title: "Expense Categories",
-        href: "/dashboard/settings/expense-categories",
-        icon: Receipt,
-        description: "The categories used when recording expenses (rent, electricity, ...). Owner only.",
-        canAccess: ownerOnly,
-      },
-      {
         key: "free-items",
         title: "Free Items",
         href: "/dashboard/settings/free-items",
@@ -158,6 +152,22 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         icon: Building2,
         description: "Showrooms, branches and service centres of the dealership.",
         canAccess: (user) => hasPermission(user, "ACCESS_SETTINGS"),
+      },
+      {
+        key: "expense-categories",
+        title: "Expense Categories",
+        href: "/dashboard/settings/expense-categories",
+        icon: Receipt,
+        description: "The categories used when recording expenses (rent, electricity, ...). Owner only.",
+        canAccess: ownerOnly,
+      },
+      {
+        key: "recurring-expenses",
+        title: "Recurring Expenses",
+        href: "/dashboard/settings/recurring-expenses",
+        icon: Repeat,
+        description: "Monthly costs such as rent. They show under Due this month on the Expenses page; nothing is recorded until you press Record payment. Owner only.",
+        canAccess: ownerOnly,
       },
       {
         key: "vehicle-models",
