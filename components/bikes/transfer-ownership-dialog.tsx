@@ -175,7 +175,7 @@ export function TransferOwnershipDialog({ vehicles, buttonLabel = "Transfer owne
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                   Close
                 </Button>
-                <Button render={<Link href={`/dashboard/bikes/transfers/${done.transferId}/slip`} />}>Open transfer slip</Button>
+                <Button nativeButton={false} render={<Link href={`/dashboard/bikes/transfers/${done.transferId}/slip`} />}>Open transfer slip</Button>
               </DialogFooter>
             </div>
           ) : (

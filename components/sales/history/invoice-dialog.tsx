@@ -136,6 +136,7 @@ export function InvoiceDialog({ sale, open, onOpenChange }: InvoiceDialogProps) 
             </dl>
             <div className="flex justify-end">
               <Button
+                nativeButton={false}
                 render={<a href={`/dashboard/sales/${sale.id}/invoice`} />}
                 className="gap-2"
               >

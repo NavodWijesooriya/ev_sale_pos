@@ -25,7 +25,7 @@ export function PartsSalesList({ data }: { data: { from: string; to: string; row
     <div className="space-y-6">
       <ReportHeader title="Parts & accessories sales" description="Counter sales without a bike. Open a receipt to reprint it or to cancel the sale." period={`Period: ${data.from} to ${data.to}`} onCsv={exportCsv} />
       <div className="flex justify-end print:hidden">
-        <Button render={<Link href="/dashboard/sales/new" />} size="sm" className="gap-1.5">
+        <Button nativeButton={false} render={<Link href="/dashboard/sales/new" />} size="sm" className="gap-1.5">
           <Plus className="size-4" /> New parts sale
         </Button>
       </div>
