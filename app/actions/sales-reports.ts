@@ -8,6 +8,7 @@ import { hasPermission, isOwner } from "@/lib/permissions"
 import { colomboRangeFromKeys } from "@/lib/parts-report-server"
 import { prisma } from "@/lib/prisma"
 import { reportBranchScope, round2, saleTurnover } from "@/lib/report-scope"
+import { splitPayments, type PaymentSplit } from "@/lib/sales-reports-utils"
 import { activeSale } from "@/lib/sale-status"
 import { agingBucketOf, type AgingBucketKey } from "@/lib/stock-aging"
 
@@ -71,11 +72,6 @@ async function loadSales(organizationId: string, range: { start: Date; end: Date
 // Sales overview
 // ---------------------------------------------------------------------------------------------
 
-export interface PaymentSplit {
-  cash: { sales: number; units: number; revenue: number }
-  finance: { sales: number; units: number; revenue: number }
-}
-
 export interface SalesOverviewReport {
   from: string
   to: string
@@ -86,19 +82,6 @@ export interface SalesOverviewReport {
   /** Daily points for a period up to 62 days, monthly points beyond that. */
   granularity: "day" | "month"
   trend: Array<{ key: string; label: string; revenue: number; units: number }>
-}
-
-const emptySplit = (): PaymentSplit => ({ cash: { sales: 0, units: 0, revenue: 0 }, finance: { sales: 0, units: 0, revenue: 0 } })
-
-export function splitPayments(rows: Array<Pick<SaleRow, "paymentType" | "units" | "revenue">>): PaymentSplit {
-  const split = emptySplit()
-  for (const r of rows) {
-    const side = r.paymentType === "FINANCE" ? split.finance : split.cash
-    side.sales += 1
-    side.units += r.units
-    side.revenue = round2(side.revenue + r.revenue)
-  }
-  return split
 }
 
 export async function getSalesOverview(filters: ReportFilters = {}): Promise<SalesOverviewReport> {
