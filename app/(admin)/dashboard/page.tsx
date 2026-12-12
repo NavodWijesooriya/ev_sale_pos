@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma"
 import { branchFilter, hasPermission, isOwner } from "@/lib/permissions"
 import { getSupplierCommissionPending } from "@/app/actions/supplier-commission"
 import { getPartsCommissionPending } from "@/app/actions/parts-commission"
+import { getThisMonthProfit } from "@/app/actions/profit-loss"
 import { getPartsLowStockSummary } from "@/app/actions/parts-stock"
 import { getPartsDashboardStats } from "@/app/actions/parts-reports"
 import { EPSILON, isFinanceSale } from "@/lib/finance-receivables"
@@ -157,6 +158,13 @@ export default async function DashboardPage() {
   // Supplier target commission still to receive: dealership income, owner only.
   const commissionPending = isOwner(dealershipUser) ? await getSupplierCommissionPending() : null
   const partsCommissionPending = isOwner(dealershipUser) ? await getPartsCommissionPending() : null
+  // This month's income, expenses and profit: owner only (a failure here must never take the dashboard down).
+  const monthProfit = isOwner(dealershipUser)
+    ? await getThisMonthProfit().catch((error) => {
+        console.error("getThisMonthProfit error:", error)
+        return null
+      })
+    : null
   // Spare parts / accessories at or below their reorder level (null when the viewer manages no parts).
   const partsLow = await getPartsLowStockSummary()
   // Spare parts, accessories and service income: owner only.
@@ -278,6 +286,19 @@ export default async function DashboardPage() {
             iconColor: "text-red-500",
             bgColor: "bg-red-500/10 border-red-500/20",
             href: "/dashboard/parts/accessories/stock",
+          },
+        ]
+      : []),
+    ...(monthProfit
+      ? [
+          {
+            title: `${monthProfit.monthLabel}: profit / loss`,
+            value: formatLKR(monthProfit.net),
+            change: `Income ${formatLKR(monthProfit.income)} · Expenses ${formatLKR(monthProfit.expenses)}`,
+            icon: Coins,
+            iconColor: monthProfit.net < 0 ? "text-red-500" : "text-emerald-500",
+            bgColor: monthProfit.net < 0 ? "bg-red-500/10 border-red-500/20" : "bg-emerald-500/10 border-emerald-500/20",
+            href: "/dashboard/settings/profit-loss",
           },
         ]
       : []),

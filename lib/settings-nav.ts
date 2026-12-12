@@ -16,6 +16,8 @@ import {
   ShieldCheck,
   Users,
   Wallet,
+  Receipt,
+  TrendingUp,
   type LucideIcon,
 } from "lucide-react"
 import { hasPermission, isOwner, type PermissionSubject } from "@/lib/permissions"
@@ -35,6 +37,8 @@ export type SettingsKey =
   | "commissions"
   | "supplier-commission"
   | "free-items"
+  | "expenses"
+  | "profit-loss"
   | "parts"
   | "branches"
   | "vehicle-models"
@@ -148,6 +152,22 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
         icon: Building2,
         description: "Showrooms, branches and service centres of the dealership.",
         canAccess: (user) => hasPermission(user, "ACCESS_SETTINGS"),
+      },
+      {
+        key: "expenses",
+        title: "Expenses",
+        href: "/dashboard/settings/expenses",
+        icon: Receipt,
+        description: "Record the dealership's running costs; manage expense categories and monthly expenses. Owner only.",
+        canAccess: ownerOnly,
+      },
+      {
+        key: "profit-loss",
+        title: "Profit & Loss",
+        href: "/dashboard/settings/profit-loss",
+        icon: TrendingUp,
+        description: "Monthly income, expenses and net profit. Owner only.",
+        canAccess: ownerOnly,
       },
       {
         key: "vehicle-models",

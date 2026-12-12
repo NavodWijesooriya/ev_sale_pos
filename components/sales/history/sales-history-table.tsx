@@ -99,11 +99,24 @@ export function SalesHistoryTable({ sales, canOpenDocuments = false }: SalesHist
   const [showCancelled, setShowCancelled] = React.useState(true)
   const [pendingDo, setPendingDo] = React.useState(false)
   const [pendingRmv, setPendingRmv] = React.useState(false)
+  const [modelFilter, setModelFilter] = React.useState("")
   const [selectedSale, setSelectedSale] = React.useState<SalesHistoryInvoice | null>(null)
+
+  // Models that appear in the sales (for the Model filter), keyed by model id.
+  const modelOptions = React.useMemo(() => {
+    const map = new Map<string, string>()
+    for (const sale of sales) {
+      for (const { vehicle } of sale.items) {
+        if (vehicle.vehicleModel.id) map.set(vehicle.vehicleModel.id, `${vehicle.vehicleModel.brand} ${vehicle.vehicleModel.modelName}`)
+      }
+    }
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]))
+  }, [sales])
 
   const baseSales = React.useMemo(() => {
     const search = query.trim().toLocaleLowerCase()
     return sales.filter((sale) => {
+      if (modelFilter && !sale.items.some(({ vehicle }) => vehicle.vehicleModel.id === modelFilter)) return false
       if (!showCancelled && sale.status === "CANCELLED") return false
       if (!matchesDateFilter(sale.saleDate, dates)) return false
       if (!search) return true
@@ -119,7 +132,7 @@ export function SalesHistoryTable({ sales, canOpenDocuments = false }: SalesHist
         sale.items.some(({ vehicle }) => matchesBatch(search, vehicle.unitGrnNumber, batchOfUnit(vehicle.unitGrnNumber)))
       )
     })
-  }, [query, dates, sales, showCancelled])
+  }, [query, dates, sales, showCancelled, modelFilter])
 
   // The chip counts follow the search and dates: they say how many of THOSE sales are pending.
   const pendingDoCount = baseSales.filter(isPendingDo).length
@@ -169,6 +182,20 @@ export function SalesHistoryTable({ sales, canOpenDocuments = false }: SalesHist
               />
             </div>
             <DateFilterFields value={dates} onChange={setDates} idPrefix="sales-history" />
+            <select
+              aria-label="Filter by bike model"
+              data-testid="filter-model"
+              className="h-9 rounded-md border bg-background px-3 text-sm"
+              value={modelFilter}
+              onChange={(event) => setModelFilter(event.target.value)}
+            >
+              <option value="">All models</option>
+              {modelOptions.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
             <div className="flex flex-wrap items-center gap-2">
               <FilterChip
                 testId="filter-pending-do"

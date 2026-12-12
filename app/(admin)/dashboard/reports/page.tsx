@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { getAuthSession } from "@/lib/auth"
-import { hasPermission } from "@/lib/permissions"
+import { hasPermission, isOwner } from "@/lib/permissions"
 import { getUnifiedReportsData } from "@/app/actions/reports"
 import { AdvancedReportsDashboard } from "@/components/reports/advanced-reports-dashboard"
 
@@ -32,6 +32,8 @@ export default async function ReportsPage() {
           ["/dashboard/reports/parts-sales", "Parts & accessories sales"],
           ["/dashboard/reports/service-income", "Service income"],
           ["/dashboard/reports/parts-stock", "Parts & accessories stock"],
+          ["/dashboard/reports/sales-by-model", "Sales by model"],
+          ...(isOwner(session.user) ? [["/dashboard/settings/profit-loss", "Profit & Loss"]] : []),
         ].map(([href, label]) => (
           <Link key={href} href={href} className="rounded-md border px-3 py-1.5 font-medium text-primary hover:bg-muted">
             {label}

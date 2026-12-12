@@ -29,7 +29,7 @@ export type StorageBucket = typeof PUBLIC_BUCKET | typeof PRIVATE_BUCKET
 const SAFE_SEGMENT = /^[A-Za-z0-9_-]{1,80}$/
 
 export function bucketFor(kind: UploadKind): StorageBucket {
-  return kind === "do-scan" ? PRIVATE_BUCKET : PUBLIC_BUCKET
+  return kind === "public-image" ? PUBLIC_BUCKET : PRIVATE_BUCKET
 }
 
 /** <organizationId>/<type>/<recordId>/<uuid>.<ext> */
