@@ -13,13 +13,6 @@ const DOCS = [
   ["hasFullDocsSigned", "Full documents"],
 ] as const
 
-/** The DMT tracker table on the Reports overview: rows are bikes whose RMV is not Completed. */
-async function trackerRow(page: Page) {
-  await page.goto("/dashboard/reports")
-  await expect(page.getByText("RMV Registration Tracker")).toBeVisible({ timeout: 60_000 })
-  return page.getByRole("row").filter({ hasText: CHASSIS })
-}
-
 const dmt = (saleId: string) => db.dMTRegistration.findUniqueOrThrow({ where: { saleId } })
 const status = (page: Page) => page.getByTestId("rmv-status")
 const step = (page: Page, n: number) => page.getByTestId(`step-${n}`)
@@ -74,12 +67,6 @@ test.describe.serial("RMV: one 6-step checklist, status derived from it", () => 
     // The old free status dropdown and "Section C" are gone.
     await expect(page.getByText("Save progress")).toHaveCount(0)
     await expect(page.getByText("Section C")).toHaveCount(0)
-
-    // It shows on the Pending DMT report with what is missing.
-    const row = await trackerRow(page)
-    await expect(row).toContainText("Pending")
-    await expect(row).toContainText("Missing:")
-    await expect(row).toContainText("MTA-2")
     await close()
   })
 
@@ -158,7 +145,6 @@ test.describe.serial("RMV: one 6-step checklist, status derived from it", () => 
     expect((await dmt(saleId)).crHandedOverAt).toBeNull()
     await expect(status(page)).toContainText("Processing")
     expect((await dmt(saleId)).status).not.toBe("Completed")
-    await expect(await trackerRow(page)).toBeVisible()
 
     // Certificate second: now it is Completed.
     await openSale(page)
@@ -172,12 +158,8 @@ test.describe.serial("RMV: one 6-step checklist, status derived from it", () => 
     await close()
   })
 
-  test("a completed RMV leaves the Pending DMT report and the registry shows the plate", async ({ browser }) => {
+  test("the registry shows the plate of a completed RMV", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
-    await page.goto("/dashboard/reports")
-    await expect(page.getByText("RMV Registration Tracker")).toBeVisible({ timeout: 60_000 })
-    await expect(page.getByRole("row").filter({ hasText: CHASSIS })).toHaveCount(0)
-
     await page.goto("/dashboard/documents/rmv")
     await page.getByPlaceholder(/Search by customer/).fill(CHASSIS)
     // The registration number sits in the checklist's (locked) field of that bike's card.

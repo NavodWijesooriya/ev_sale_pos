@@ -1314,3 +1314,55 @@
     transform: translateX(-50%) !important;
   }
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Reports hub: every report page wraps its content in .report-print-root. Printing (or Save as PDF) shows only
+ * that block, on A4 landscape so wide tables fit. The invoice rules above (portrait, only .print-document) are
+ * untouched: they never match a page that has no .report-print-root.
+ * ------------------------------------------------------------------------------------------- */
+@page report {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+@media print {
+  .report-print-root {
+    page: report;
+  }
+
+  html:has(.report-print-root),
+  body:has(.report-print-root) {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body:has(.report-print-root) * {
+    visibility: hidden !important;
+  }
+
+  body:has(.report-print-root) .report-print-root,
+  body:has(.report-print-root) .report-print-root * {
+    visibility: visible !important;
+  }
+
+  body:has(.report-print-root) .report-print-root {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+
+  .report-print-root table {
+    font-size: 9pt;
+  }
+
+  .report-print-root tr {
+    break-inside: avoid;
+  }
+
+  .report-print-root thead {
+    display: table-header-group;
+  }
+}

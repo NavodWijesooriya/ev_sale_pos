@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { GRNReportTable } from "@/components/grn/grn-report-table"
 import { getAuthSession } from "@/lib/auth"
+import { hasAnyPermission } from "@/lib/permissions"
 
 export const instant = false
 
@@ -18,10 +19,13 @@ export default async function GRNReportPage() {
     redirect("/login?callbackUrl=/dashboard/grn/report")
   }
 
+  if (!hasAnyPermission(session.user, ["CREATE_GRN", "TRANSFER_STOCK", "VIEW_INVENTORY_COST", "VIEW_REPORTS"])) redirect("/dashboard")
+
   const result = await getGRNReport()
   if (!result.success) throw new Error(result.error)
 
   return (
+    <div className="report-print-root">
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between gap-3">
@@ -36,5 +40,6 @@ export default async function GRNReportPage() {
         <GRNReportTable grns={result.data} />
       </CardContent>
     </Card>
+    </div>
   )
 }

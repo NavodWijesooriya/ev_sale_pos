@@ -15,5 +15,5 @@ export default async function PartsStockReportPage({ searchParams }: { searchPar
   const p = await searchParams
   const type = p.type === "SPARE_PART" || p.type === "ACCESSORY" ? p.type : ""
   const report = await getPartsStockReport({ branchId: p.branch, type, modelId: p.model })
-  return <PartsStockReportView report={report} type={type} />
+  return <PartsStockReportView report={report} type={type} initialView={p.view === "LOW" || p.view === "SLOW" ? p.view : "ALL"} />
 }

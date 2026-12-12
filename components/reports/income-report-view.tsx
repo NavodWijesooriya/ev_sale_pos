@@ -155,6 +155,45 @@ export function IncomeReportView({ report }: { report: IncomeReport }) {
 
       <Card>
         <CardHeader>
+          <CardTitle>Sales turnover by month</CardTitle>
+          <CardDescription>Bikes sold and turnover per month (RMV and insurance collected for others are not counted). Bikes carry no margin: the income is the commissions above.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {report.turnover.length === 0 ? (
+            <p className="rounded-md border border-dashed py-8 text-center text-sm text-muted-foreground">No sales in this period.</p>
+          ) : (
+            <Table data-testid="income-turnover">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Month</TableHead>
+                  <TableHead className="text-right">Sales</TableHead>
+                  <TableHead className="text-right">Bikes sold</TableHead>
+                  <TableHead className="text-right">Turnover</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {report.turnover.map((row) => (
+                  <TableRow key={row.month}>
+                    <TableCell className="font-medium">{row.monthLabel}</TableCell>
+                    <TableCell className="text-right">{row.sales}</TableCell>
+                    <TableCell className="text-right">{row.bikes}</TableCell>
+                    <TableCell className="text-right">{formatLKR(row.turnover)}</TableCell>
+                  </TableRow>
+                ))}
+                <TableRow className="bg-muted/30 font-semibold">
+                  <TableCell>Total</TableCell>
+                  <TableCell className="text-right">{report.turnover.reduce((s, r) => s + r.sales, 0)}</TableCell>
+                  <TableCell className="text-right">{report.turnover.reduce((s, r) => s + r.bikes, 0)}</TableCell>
+                  <TableCell className="text-right">{formatLKR(report.turnover.reduce((s, r) => s + r.turnover, 0))}</TableCell>
+                </TableRow>
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle>By month</CardTitle>
           <CardDescription>Each cell: expected, with what was received underneath.</CardDescription>
         </CardHeader>

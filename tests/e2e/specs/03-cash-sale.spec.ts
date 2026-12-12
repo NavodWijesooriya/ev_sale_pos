@@ -57,8 +57,12 @@ test.describe.serial("cash sale with full dealer insurance", () => {
     // The commission reports page itself is closed to the cashier.
     await page.goto("/dashboard/finance/commissions")
     await expect(page).not.toHaveURL(/finance\/commissions/)
+    // The hub opens for the cashier but shows no commission or owner-only card; the sales reports stay closed.
     await page.goto("/dashboard/reports")
-    await expect(page).not.toHaveURL(/dashboard\/reports/)
+    await expect(page.getByTestId("report-card-finance-commission")).toHaveCount(0)
+    await expect(page.getByTestId("report-card-supplier-commission")).toHaveCount(0)
+    await page.goto("/dashboard/reports/sales-overview")
+    await expect(page).not.toHaveURL(/reports\/sales-overview/)
     await close()
   })
 })

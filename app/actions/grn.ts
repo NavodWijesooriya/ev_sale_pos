@@ -44,6 +44,8 @@ export interface CreateGRNInput {
 
 /** GRN screens: anyone with one of these may view GRNs and stock. */
 const GRN_VIEW_PERMISSIONS: Permission[] = ["CREATE_GRN", "TRANSFER_STOCK", "VIEW_INVENTORY_COST"]
+/** The GRN report is also open to anyone who can view reports. */
+const GRN_REPORT_PERMISSIONS: Permission[] = [...GRN_VIEW_PERMISSIONS, "VIEW_REPORTS"]
 
 async function requireOrgUser(allowed: Permission[] = ["CREATE_GRN"]) {
   const session = await getAuthSession()
@@ -293,7 +295,7 @@ export async function createGRN(input: CreateGRNInput) {
 
 export async function getGRNReport() {
   try {
-    const { organizationId, user } = await requireOrgUser(GRN_VIEW_PERMISSIONS)
+    const { organizationId, user } = await requireOrgUser(GRN_REPORT_PERMISSIONS)
     const grns = await prisma.gRN.findMany({
       where: { organizationId, ...branchFilter(user) },
       include: {

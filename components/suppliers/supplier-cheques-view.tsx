@@ -28,10 +28,10 @@ const dmy = (key: string) => key.split("-").reverse().join("/")
 type Pending = { row: BikeChequeRow; to: "BOUNCED" | "CANCELLED" }
 
 /** Cheques given to suppliers for bike payments. Bounced or cancelled cheques void their payments automatically. */
-export function SupplierChequesView({ initial }: { initial: BikeChequeOverview }) {
+export function SupplierChequesView({ initial, initialStatus = "ALL" }: { initial: BikeChequeOverview; initialStatus?: BikeChequeFilters["status"] }) {
   const router = useRouter()
   const [data, setData] = React.useState(initial)
-  const [filters, setFilters] = React.useState<BikeChequeFilters>({ status: "ALL" })
+  const [filters, setFilters] = React.useState<BikeChequeFilters>({ status: initialStatus })
   const [loading, setLoading] = React.useState(false)
   const [busyId, setBusyId] = React.useState<string | null>(null)
   const [open, setOpen] = React.useState<string | null>(null)
