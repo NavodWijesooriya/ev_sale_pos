@@ -36,8 +36,9 @@ const EXPECTED: Partial<Record<RoleKey, { entries: string[]; finance: string[] |
     entries: ["Dashboard", "Sales Management", "Finance Management", "Customers", "Received Documents", "GRN Management", "Supplier Management", "Reports", "Settings", "Help Center"],
     finance: ["Finance Receivables"],
   },
-  cashier: { entries: ["Dashboard", "Sales Management", "Customers", "Received Documents", "Help Center"], finance: null },
-  receivablesStaff: { entries: ["Dashboard", "Finance Management", "Received Documents", "Help Center"], finance: ["Finance Receivables"] },
+  // Reports shows for anyone with at least one report card (cashier: Advances, Bank deposits).
+  cashier: { entries: ["Dashboard", "Sales Management", "Customers", "Received Documents", "Reports", "Help Center"], finance: null },
+  receivablesStaff: { entries: ["Dashboard", "Finance Management", "Received Documents", "Reports", "Help Center"], finance: ["Finance Receivables"] },
   noAccessStaff: { entries: ["Dashboard", "Customers", "Received Documents", "Help Center"], finance: null },
 }
 
@@ -62,7 +63,7 @@ const FORBIDDEN: Array<[RoleKey, string[]]> = [
     "cashier",
     [
       "/dashboard/finance/receivables", "/dashboard/finance/bank-deposits", "/dashboard/finance/companies",
-      "/dashboard/finance/commissions", "/dashboard/finance/insurance", "/dashboard/reports",
+      "/dashboard/finance/commissions", "/dashboard/finance/insurance", "/dashboard/reports/sales-overview",
       "/dashboard/grn/create", "/dashboard/suppliers/list", "/dashboard/settings/users", "/dashboard/settings/audit-logs",
     ],
   ],

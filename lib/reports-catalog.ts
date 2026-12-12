@@ -19,7 +19,7 @@ export type ReportIcon =
 export interface ReportAccess {
   /** Dealership owner only. */
   owner?: boolean
-  /** Owner, or a user holding at least one of these permissions. Omit (with owner unset) for any signed-in user. */
+  /** Owner, or a user holding at least one of these permissions. Omit (with owner unset) and the card needs VIEW_REPORTS. */
   anyPermission?: readonly Permission[]
 }
 
@@ -82,7 +82,14 @@ export const REPORT_CARDS: readonly ReportCard[] = [
 export function canSeeReport(user: PermissionSubject, card: ReportCard): boolean {
   if (card.access.owner) return isOwner(user)
   if (card.access.anyPermission) return hasAnyPermission(user, card.access.anyPermission)
-  return true
+  // Pages that are open to every signed-in user (bike stock, received documents) are listed for report viewers only,
+  // so a user with a single narrow permission sees just their own report cards.
+  return hasAnyPermission(user, ["VIEW_REPORTS"])
+}
+
+/** True when the Reports hub has at least one card for this user (decides the sidebar entry and hub access). */
+export function canOpenReportsHub(user: PermissionSubject): boolean {
+  return REPORT_CARDS.some((card) => canSeeReport(user, card))
 }
 
 /** The cards `user` may open, grouped in category order (empty categories left out). */

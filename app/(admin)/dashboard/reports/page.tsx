@@ -8,7 +8,6 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import { getAuthSession } from "@/lib/auth"
-import { hasPermission } from "@/lib/permissions"
 import { LEGACY_REPORT_TABS, visibleReportGroups, type ReportIcon } from "@/lib/reports-catalog"
 
 export const instant = false
@@ -28,13 +27,14 @@ const ICONS: Record<ReportIcon, LucideIcon> = {
 export default async function ReportsHubPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const session = await getAuthSession()
   if (!session?.user?.organizationId) redirect("/login?callbackUrl=/dashboard/reports")
-  if (!hasPermission(session.user, "VIEW_REPORTS")) redirect("/dashboard")
 
   // Old tabbed page: /dashboard/reports?tab=… now opens the report that tab became.
   const { tab } = await searchParams
   if (tab && Object.prototype.hasOwnProperty.call(LEGACY_REPORT_TABS, tab)) redirect(LEGACY_REPORT_TABS[tab])
 
+  // Anyone with at least one card may open the hub; the cards themselves are filtered per permission.
   const groups = visibleReportGroups(session.user)
+  if (groups.length === 0) redirect("/dashboard")
 
   return (
     <div className="space-y-8">
@@ -42,7 +42,6 @@ export default async function ReportsHubPage({ searchParams }: { searchParams: P
         <h1 className="text-2xl font-semibold tracking-tight">Reports</h1>
         <p className="mt-1 text-sm text-muted-foreground">Pick a report. Each one has its own date range and branch filter, and can be exported to CSV or printed.</p>
       </header>
-      {groups.length === 0 && <p className="text-sm text-muted-foreground">No reports are available for your account.</p>}
       {groups.map((group) => (
         <section key={group.category} aria-labelledby={`cat-${group.category}`} className="space-y-3" data-testid={`report-category-${group.category}`}>
           <h2 id={`cat-${group.category}`} className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">

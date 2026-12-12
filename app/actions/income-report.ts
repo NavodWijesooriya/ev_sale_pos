@@ -60,6 +60,15 @@ export interface IncomeSaleRow {
   insurance: IncomeAmounts
 }
 
+/** Sales turnover of one month (carried over from the old Reports overview table): bikes sold and turnover. */
+export interface IncomeTurnoverRow {
+  month: string
+  monthLabel: string
+  sales: number
+  bikes: number
+  turnover: number
+}
+
 export interface IncomeReport {
   from: string
   to: string
@@ -78,6 +87,8 @@ export interface IncomeReport {
     total: IncomeAmounts
   }
   months: IncomeMonthRow[]
+  /** Newest month first. Turnover = invoiced + advance paid, without the RMV charge and insurance collected for others. */
+  turnover: IncomeTurnoverRow[]
   sales: IncomeSaleRow[]
 }
 
@@ -111,7 +122,7 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
   const branchId = branches.some((b) => b.id === filters.branchId) ? (filters.branchId as string) : ""
   const supplierIncluded = !branchId
 
-  const [sales, supplierMonths, partsCommissionMonths, soldLines, serviceRows] = await allLimited([
+  const [sales, supplierMonths, partsCommissionMonths, soldLines, serviceRows, turnoverSales] = await allLimited([
     () => prisma.sale.findMany({
       where: {
         organizationId,
@@ -138,6 +149,10 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
     () => supplierIncluded ? getPartsCommissionByMonth(colomboMonthKey(start), colomboMonthKey(end)) : Promise.resolve([]),
     () => loadSoldLines(prisma, organizationId, { start, end, branchId: branchId || undefined }),
     () => loadServiceIncome(prisma, organizationId, { start, end }, branchId || null),
+    () => prisma.sale.findMany({
+      where: { organizationId, ...activeSale, saleDate: { gte: start, lte: end }, ...(branchId ? { branchId } : {}) },
+      select: { saleDate: true, totalAmount: true, advanceDeducted: true, rmvCharge: true, thirdPartyInsurance: true, insurancePremium: true, _count: { select: { items: true } } },
+    }),
   ])
 
   const monthMap = new Map<string, IncomeMonthRow>()
@@ -223,6 +238,17 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
     .map((row) => ({ ...row, total: [row.partsCommission ?? ZERO, row.finance, row.insurance, row.sparePartsProfit, row.accessoriesProfit, row.serviceLabour].reduce(add, row.supplier ?? ZERO) }))
     .sort((a, b) => b.month.localeCompare(a.month))
 
+  const turnoverMap = new Map<string, IncomeTurnoverRow>()
+  for (const s of turnoverSales) {
+    const key = colomboMonthKey(s.saleDate)
+    const row = turnoverMap.get(key) ?? { month: key, monthLabel: monthLabel(key), sales: 0, bikes: 0, turnover: 0 }
+    row.sales += 1
+    row.bikes += s._count.items
+    row.turnover = round2(row.turnover + s.totalAmount + (s.advanceDeducted || 0) - (s.rmvCharge || 0) - (s.thirdPartyInsurance || 0) - (s.insurancePremium || 0))
+    turnoverMap.set(key, row)
+  }
+  const turnover = [...turnoverMap.values()].sort((a, b) => b.month.localeCompare(a.month))
+
   return {
     from: fromKeyOrdered,
     to: toKeyOrdered,
@@ -240,6 +266,7 @@ export async function getIncomeReport(filters: IncomeFilters = {}): Promise<Inco
       total: [partsCommission ?? ZERO, finance, insurance, sparePartsProfit, accessoriesProfit, serviceLabour].reduce(add, supplier ?? ZERO),
     },
     months,
+    turnover,
     sales: saleRows,
   }
 }

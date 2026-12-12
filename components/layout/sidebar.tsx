@@ -29,6 +29,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { hasAnyPermission, isOwner, type Permission } from "@/lib/permissions"
+import { canOpenReportsHub } from "@/lib/reports-catalog"
 import { visibleSettingsSections } from "@/lib/settings-nav"
 
 export interface NavItem {
@@ -165,7 +166,8 @@ export const navigationItems: NavItem[] = [
       { title: "Service", href: "/dashboard/services" },
     ],
   },
-  { title: "Reports", href: "/dashboard/reports", icon: BarChart3, anyPermission: ["VIEW_REPORTS"] },
+  // Shown to anyone who can open at least one report card (see lib/reports-catalog.ts).
+  { title: "Reports", href: "/dashboard/reports", icon: BarChart3 },
   // The children are filled in from lib/settings-nav.ts for the signed-in user (sections, icons, same permission
   // rules as the pages). With nothing to show, the group disappears.
   { title: "Settings", href: "/dashboard/settings", icon: Settings, children: [] },
@@ -252,7 +254,8 @@ export function SidebarContent({
     .filter(
       (item) =>
         (!item.roles || item.roles.includes(userRole)) &&
-        (!item.anyPermission || hasAnyPermission(subject, item.anyPermission)),
+        (!item.anyPermission || hasAnyPermission(subject, item.anyPermission)) &&
+        (item.href !== "/dashboard/reports" || canOpenReportsHub(subject)),
     )
     .map((item) => (item.children ? { ...item, children: filterChildren(item.children) } : item))
     // A group with nothing left to show disappears; otherwise it links to the first child the user can open.
