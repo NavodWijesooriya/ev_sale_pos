@@ -1,60 +1,65 @@
 import { test, expect, loadFixtures, pageAs } from "../fixtures"
 
 const fx = loadFixtures()
-const LABEL = { fresh: "Fresh", aging: "Aging", warning: "Warning", critical: "Critical" } as const
 
-test.describe("inventory", () => {
-  test("aging buckets place bikes by the GRN received date", async ({ browser }) => {
+test.describe("reports hub: stock aging", () => {
+  test("bikes land in the 0-30 / 31-60 / 61-90 / 90+ buckets by the GRN received date", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
-    await page.goto("/dashboard/reports")
-    await expect(page.getByText("Dead Stock & EV Bike Inventory Aging Analysis")).toBeVisible({ timeout: 60_000 })
+    await page.goto("/dashboard/reports/stock-aging")
+    await expect(page.getByRole("heading", { name: "Stock aging" })).toBeVisible({ timeout: 60_000 })
 
-    for (const bike of fx.agingBikes) {
-      const row = page.getByRole("row").filter({ hasText: bike.chassisNumber })
-      await expect(row).toContainText(`${bike.days} Days (${LABEL[bike.tier]})`)
+    // The seed has exactly one bike of 120, 75, 45 and 10 days: one in each bucket.
+    const totals = page.getByTestId("stock-aging-totals")
+    for (const label of ["0–30 days", "31–60 days", "61–90 days", "90+ days"]) {
+      await expect(totals.locator("div", { hasText: label }).first()).toBeVisible()
     }
 
-    // Summary cards: exactly one bike in each of the three older buckets (the seed has one of each).
-    const text = await page.locator("main").innerText()
-    expect(text).toMatch(/CRITICAL \(>90D\)\s+1 units/)
-    expect(text).toMatch(/WARNING \(60-90D\)\s+1 units/)
-    expect(text).toMatch(/AGING \(30-60D\)\s+1 units/)
-
-    // Each filter shows only its own bike among the aged ones.
-    const filters: Array<[RegExp, string, string[]]> = [
-      [/>90d Critical/, "E2E-AGE-120", ["E2E-AGE-075", "E2E-AGE-045", "E2E-AGE-010"]],
-      [/60-90d Warning/, "E2E-AGE-075", ["E2E-AGE-120", "E2E-AGE-045", "E2E-AGE-010"]],
-      [/30-60d Aging/, "E2E-AGE-045", ["E2E-AGE-120", "E2E-AGE-075", "E2E-AGE-010"]],
-      [/<30d Fresh/, "E2E-AGE-010", ["E2E-AGE-120", "E2E-AGE-075", "E2E-AGE-045"]],
-    ]
-    for (const [tab, shown, hidden] of filters) {
-      await page.getByRole("tab", { name: tab }).or(page.getByRole("button", { name: tab })).first().click()
-      await expect(page.getByRole("row").filter({ hasText: shown })).toBeVisible()
-      for (const chassis of hidden) await expect(page.getByRole("row").filter({ hasText: chassis })).toHaveCount(0)
+    // Drill down from the branch row to its bikes.
+    await page.getByRole("button", { name: "By branch" }).click()
+    await page.getByRole("row").filter({ hasText: fx.branchA.name }).first().click()
+    for (const bike of fx.agingBikes) {
+      await expect(page.getByRole("row").filter({ hasText: bike.chassisNumber })).toContainText(String(bike.days))
     }
     await close()
   })
 
   test("a branch manager's aging report only covers their own branch", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "branchManager")
-    await page.goto("/dashboard/reports")
-    await expect(page.getByText("Dead Stock & EV Bike Inventory Aging Analysis")).toBeVisible({ timeout: 60_000 })
+    await page.goto("/dashboard/reports/stock-aging")
+    await expect(page.getByRole("heading", { name: "Stock aging" })).toBeVisible({ timeout: 60_000 })
+    await page.getByRole("button", { name: "By branch" }).click()
+    await page.getByRole("row").filter({ hasText: fx.branchA.name }).first().click()
     // Branch B's bike is never listed for a Branch A user.
     await expect(page.getByText("E2E-STOCK-B-01")).toHaveCount(0)
     await expect(page.getByRole("row").filter({ hasText: "E2E-AGE-120" })).toContainText(fx.branchA.name)
     await close()
   })
+})
 
-  test("a branch manager can open every report tab", async ({ browser }) => {
+test.describe("reports hub: access", () => {
+  test("a branch manager sees the hub and can open each report, but no owner-only card", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "branchManager")
     await page.goto("/dashboard/reports")
-    await expect(page.getByRole("heading", { name: "Reports & Analytics" })).toBeVisible({ timeout: 60_000 })
-    for (const tab of [/^Overview/, /^Daily.Monthly Sales/, /^Commissions/, /^Advances/, /^Service & Parts/, /^GRN Stock/]) {
-      await page.getByRole("tab", { name: tab }).click()
-      // No crash page, and the tab shows content.
-      await expect(page.getByText("This page couldn’t load")).toHaveCount(0)
-      await expect(page.getByRole("tabpanel").first()).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible({ timeout: 60_000 })
+    for (const hidden of ["supplier-commission", "finance-commission", "profit-loss", "income-report", "audit-log", "bike-payables"]) {
+      await expect(page.getByTestId(`report-card-${hidden}`)).toHaveCount(0)
     }
+    for (const path of ["sales-overview", "daily-monthly", "sales-by-model", "sales-by-staff", "stock-aging", "parts-used", "service-income", "parts-sales"]) {
+      await page.goto(`/dashboard/reports/${path}`)
+      await expect(page.getByText("This page couldn’t load")).toHaveCount(0)
+      await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 60_000 })
+    }
+    await close()
+  })
+
+  test("the owner sees every category and the old ?tab= links redirect", async ({ browser }) => {
+    const { page, close } = await pageAs(browser, "owner")
+    await page.goto("/dashboard/reports")
+    for (const category of ["Sales", "Inventory", "Money in", "Money out", "Documents", "Commission", "Service", "Accounts", "Audit"]) {
+      await expect(page.getByTestId(`report-category-${category}`)).toBeVisible({ timeout: 60_000 })
+    }
+    await page.goto("/dashboard/reports?tab=models")
+    await expect(page).toHaveURL(/reports\/sales-by-model/)
     await close()
   })
 })

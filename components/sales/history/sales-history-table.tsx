@@ -38,6 +38,9 @@ interface SalesHistoryTableProps {
   sales: SalesHistoryInvoice[]
   /** Received Documents access: without it the badges show but do not link. */
   canOpenDocuments?: boolean
+  /** Date range to start with (from a report drill-down link), "YYYY-MM-DD" or "". */
+  initialFrom?: string
+  initialTo?: string
 }
 
 const modelOf = (sale: SalesHistoryInvoice) =>
@@ -93,9 +96,9 @@ function FilterChip({
   )
 }
 
-export function SalesHistoryTable({ sales, canOpenDocuments = false }: SalesHistoryTableProps) {
+export function SalesHistoryTable({ sales, canOpenDocuments = false, initialFrom = "", initialTo = "" }: SalesHistoryTableProps) {
   const [query, setQuery] = React.useState("")
-  const [dates, setDates] = React.useState<DateFilter>(emptyDateFilter)
+  const [dates, setDates] = React.useState<DateFilter>({ ...emptyDateFilter, from: initialFrom, to: initialTo })
   const [showCancelled, setShowCancelled] = React.useState(true)
   const [pendingDo, setPendingDo] = React.useState(false)
   const [pendingRmv, setPendingRmv] = React.useState(false)

@@ -11,13 +11,15 @@ export const metadata = {
   description: "Search and review completed vehicle sales and invoices",
 }
 
-export default async function SalesHistoryPage() {
+export default async function SalesHistoryPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   await connection()
   const session = await getAuthSession()
   if (!session?.user?.organizationId) {
     redirect("/login?callbackUrl=/dashboard/sales/history")
   }
 
+  const { from, to } = await searchParams
+  const dateKey = /^\d{4}-\d{2}-\d{2}$/
   const result = await getSalesHistory()
   if (!result.success) {
     throw new Error(result.error || "Unable to load sales history.")
@@ -31,7 +33,7 @@ export default async function SalesHistoryPage() {
           Review completed sales, advance deductions, and printable invoices.
         </p>
       </header>
-      <SalesHistoryTable sales={result.data} canOpenDocuments={result.canOpenDocuments} />
+      <SalesHistoryTable sales={result.data} canOpenDocuments={result.canOpenDocuments} initialFrom={from && dateKey.test(from) ? from : ""} initialTo={to && dateKey.test(to) ? to : ""} />
     </div>
   )
 }

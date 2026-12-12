@@ -29,7 +29,8 @@ const EXPECTED: Partial<Record<RoleKey, { entries: string[]; finance: string[] |
       "Service Management", "Reports", "Settings", "Help Center",
     ],
     // Bank Deposits now lives under Sales Management (see spec 26).
-    finance: ["Finance Receivables", "Commission Reports", "Finance Companies", "Insurance Companies"],
+    // Commission Reports now lives in the Reports hub (spec 14).
+    finance: ["Finance Receivables", "Finance Companies", "Insurance Companies"],
   },
   branchManager: {
     entries: ["Dashboard", "Sales Management", "Finance Management", "Customers", "Received Documents", "GRN Management", "Supplier Management", "Reports", "Settings", "Help Center"],

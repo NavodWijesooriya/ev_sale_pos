@@ -13,9 +13,9 @@ import { MOVEMENT_LABELS } from "@/lib/parts"
 
 type View = "ALL" | "LOW" | "SLOW"
 
-export function PartsStockReportView({ report, type }: { report: PartsStockReport; type: string }) {
+export function PartsStockReportView({ report, type, initialView = "ALL" }: { report: PartsStockReport; type: string; initialView?: View }) {
   const owner = report.isOwner
-  const [view, setView] = React.useState<View>("ALL")
+  const [view, setView] = React.useState<View>(initialView)
   const [open, setOpen] = React.useState<string | null>(null)
   const [history, setHistory] = React.useState<Record<string, ItemMovementRow[] | "loading">>({})
 

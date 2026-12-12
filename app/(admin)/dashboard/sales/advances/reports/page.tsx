@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { connection } from "next/server"
 import { redirect } from "next/navigation"
 import { CircleDollarSign, RotateCcw, WalletCards } from "lucide-react"
@@ -56,8 +57,9 @@ export default async function AdvanceReportsPage() {
     .reduce((sum, refund) => sum + refund.amount, 0)
 
   return (
-    <div className="space-y-6">
+    <div className="report-print-root space-y-6">
       <header>
+        <Link href="/dashboard/reports" className="text-xs font-medium text-muted-foreground hover:text-foreground print:hidden">← All reports</Link>
         <h1 className="text-2xl font-bold tracking-tight">Advance Reports</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Review advance payment totals and filter transactions, including refunded advances.

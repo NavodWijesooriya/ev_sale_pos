@@ -66,14 +66,8 @@ export const navigationItems: NavItem[] = [
       { title: "Sales History", href: "/dashboard/sales/history", anyPermission: ["CREATE_SALE"] },
       { title: "Parts & Accessories Sales", href: "/dashboard/sales/parts", anyPermission: ["CREATE_SALE"] },
       { title: "Advance Payments", href: "/dashboard/sales/advances", anyPermission: ["CREATE_SALE"] },
-      {
-        title: "Advance Transfers & Reports",
-        anyPermission: ["CREATE_SALE"],
-        children: [
-          { title: "Advance Reports", href: "/dashboard/sales/advances/reports" },
-          { title: "Advance Transfers", href: "/dashboard/sales/advances/transfers" },
-        ],
-      },
+      // Advance Reports moved to the Reports hub.
+      { title: "Advance Transfers", href: "/dashboard/sales/advances/transfers", anyPermission: ["CREATE_SALE"] },
       // Shown only to staff the owner has given the bank deposit permission.
       { title: "Bank Deposits", href: "/dashboard/finance/bank-deposits", anyPermission: ["MANAGE_BANK_DEPOSITS"] },
     ],
@@ -87,8 +81,7 @@ export const navigationItems: NavItem[] = [
     children: [
       { title: "Finance Receivables", href: "/dashboard/finance/receivables", anyPermission: ["MANAGE_FINANCE_RECEIVABLES"] },
       // The pages and server actions below are owner-only.
-      { title: "Commission Reports", href: "/dashboard/finance/commissions", ownerOnly: true },
-      { title: "Income Report", href: "/dashboard/reports/income", ownerOnly: true },
+      // Commission Reports and the Income Report moved to the Reports hub.
       { title: "Finance Companies", href: "/dashboard/finance/companies", ownerOnly: true },
       { title: "Insurance Companies", href: "/dashboard/finance/insurance", ownerOnly: true },
     ],
@@ -120,7 +113,6 @@ export const navigationItems: NavItem[] = [
     anyPermission: ["CREATE_GRN", "TRANSFER_STOCK", "VIEW_INVENTORY_COST"],
     children: [
       { title: "Create GRN", href: "/dashboard/grn/create" },
-      { title: "GRN Report", href: "/dashboard/grn/report" },
       { title: "Current Bike Stock", href: "/dashboard/grn/stock" },
       { title: "Stock Transfers", href: "/dashboard/grn/transfers", anyPermission: ["TRANSFER_STOCK"] },
     ],
@@ -134,7 +126,6 @@ export const navigationItems: NavItem[] = [
       { title: "Items", href: "/dashboard/parts/spare-parts/items" },
       { title: "Stock", href: "/dashboard/parts/spare-parts/stock" },
       { title: "GRN", href: "/dashboard/parts/spare-parts/grn" },
-      { title: "Stock Report", href: "/dashboard/reports/parts-stock?type=SPARE_PART" },
     ],
   },
   {
@@ -146,7 +137,6 @@ export const navigationItems: NavItem[] = [
       { title: "Items", href: "/dashboard/parts/accessories/items" },
       { title: "Stock", href: "/dashboard/parts/accessories/stock" },
       { title: "GRN", href: "/dashboard/parts/accessories/grn" },
-      { title: "Stock Report", href: "/dashboard/reports/parts-stock?type=ACCESSORY" },
     ],
   },
   {
@@ -163,9 +153,7 @@ export const navigationItems: NavItem[] = [
       // Outside vendors are separate from suppliers.
       { title: "Outside Vendors", href: "/dashboard/suppliers/vendors", anyPermission: ["MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK"] },
       { title: "Vendor Purchases", href: "/dashboard/suppliers/vendor-purchases", anyPermission: ["MANAGE_PARTS_CATALOGUE", "MANAGE_PARTS_STOCK", "MANAGE_SUPPLIER_PAYMENTS"] },
-      { title: "Supplier Reports", href: "/dashboard/suppliers/reports", anyPermission: ["MANAGE_SUPPLIER_PAYMENTS"] },
-      // Dealership income: owner only (the page and server actions enforce it too).
-      { title: "Supplier Commission", href: "/dashboard/suppliers/commission", ownerOnly: true },
+      // Supplier Reports and Supplier Commission moved to the Reports hub.
     ],
   },
   {
