@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Plus, Trash2 } from "lucide-react"
+import { bikeYearOptions } from "@/lib/bike-years"
 
 interface CreateGRNFormProps {
   branches: Array<{ id: string; name: string }>
@@ -25,9 +26,8 @@ function createEmptyBike(modelId: string, price?: number): GRNBikeInput {
     chassisNumber: "",
     motorNumber: "",
     chargingSerialNumber: "",
-    batterySerialNumber: "",
     vehicleModelId: modelId,
-    year: undefined,
+    year: bikeYearOptions()[0],
     color: "",
     unitCostPrice: (price && price > 0 ? price : undefined) as unknown as number,
   }
@@ -235,15 +235,6 @@ export function CreateGRNForm({ branches, suppliers, defaultRmvCharge, models, c
                   <Input id={`bike-${index}-charging`} maxLength={120} {...register(`bikes.${index}.chargingSerialNumber`)} />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor={`bike-${index}-battery`}>Battery serial number *</Label>
-                  <Input
-                    id={`bike-${index}-battery`}
-                    maxLength={120}
-                    required
-                    {...register(`bikes.${index}.batterySerialNumber`, { required: "Battery serial number is required." })}
-                  />
-                </div>
-                <div className="space-y-1.5">
                   <Label htmlFor={`bike-${index}-model`}>Model *</Label>
                   <select
                     id={`bike-${index}-model`}
@@ -278,16 +269,13 @@ export function CreateGRNForm({ branches, suppliers, defaultRmvCharge, models, c
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor={`bike-${index}-year`}>Year</Label>
-                  <Input
+                  <select
                     id={`bike-${index}-year`}
-                    type="number"
-                    min={1900}
-                    max={2200}
-                    step={1}
-                    {...register(`bikes.${index}.year`, {
-                      setValueAs: (value: string) => value === "" ? undefined : Number(value),
-                    })}
-                  />
+                    {...register(`bikes.${index}.year`, { setValueAs: (value: string) => (value === "" ? undefined : Number(value)) })}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  >
+                    {bikeYearOptions().map((year) => <option key={year} value={year}>{year}</option>)}
+                  </select>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor={`bike-${index}-color`}>Color *</Label>

@@ -83,6 +83,7 @@ model Organization {
   insuranceCompanies         InsuranceCompany[]
   advancePayments            AdvancePayment[]
   serviceRecords             ServiceRecord[]
+  freeServiceEntitlements    FreeServiceEntitlement[]
   testRides                  TestRide[]
   spareParts                 SparePart[]
   partsSales                 PartsSale[]
@@ -158,6 +159,10 @@ model CommissionSettings {
   thirdPartyInsuranceAmount Float        @default(1200) // Third-party insurance (LKR), added when the box is ticked
   // Default RMV charge (LKR) the dealership owes the supplier per bike; copied onto each new bike payable.
   supplierRmvCharge         Float        @default(0)
+  // Free services: default count on the New Sale page and optional validity (blank = no limit).
+  defaultFreeServices       Int          @default(3)
+  freeServiceValidityMonths Int?
+  freeServiceValidityKm     Int?
   updatedAt                 DateTime     @updatedAt
   updatedById               String?
 }
@@ -402,6 +407,7 @@ model Vehicle {
   transferItems      StockTransferItem[]
   ownershipTransfers VehicleOwnershipTransfer[]
   supplierPayable    SupplierBikePayable?
+  freeServiceEntitlements FreeServiceEntitlement[]
 
   // Unit numbers (JM0101 ...) derive from the dealership's batch number, so they are unique per dealership.
   @@unique([organizationId, unitGrnNumber])
@@ -624,6 +630,7 @@ model Customer {
   advancePayments          AdvancePayment[]
   advanceTransfersReceived AdvanceTransfer[]          @relation("AdvanceTransferToCustomer")
   serviceRecords           ServiceRecord[]
+  freeServiceEntitlements  FreeServiceEntitlement[]
   testRides                TestRide[]
   transfersFrom            VehicleOwnershipTransfer[] @relation("OwnershipTransferFrom")
   transfersTo              VehicleOwnershipTransfer[] @relation("OwnershipTransferTo")
@@ -1063,6 +1070,8 @@ model ServiceRecord {
   customer             Customer     @relation(fields: [customerId], references: [id])
   assignedTechnicianId String?
   assignedTechnician   User?        @relation("AssignedTechnician", fields: [assignedTechnicianId], references: [id], onDelete: SetNull)
+
+  freeServiceUse FreeServiceUse?
 
   serviceDate        DateTime    @default(now())
   inDate             DateTime    @default(now())
@@ -2272,4 +2281,49 @@ model OtherIncome {
   createdAt      DateTime     @default(now())
 
   @@index([organizationId, incomeDate, status])
+}
+
+// ==========================================
+// Free services: what a sold bike is entitled to, and each one used
+// ==========================================
+
+// Created when a sale completes (one per sale). A cancelled sale marks it CANCELLED.
+model FreeServiceEntitlement {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  vehicleId      String
+  vehicle        Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  customerId     String
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  saleId         String?      @unique
+  branchId       String? // selling branch (for reports)
+  status         String       @default("ACTIVE") // ACTIVE | CANCELLED
+  total          Int
+  used           Int          @default(0)
+  issuedAt       DateTime     @default(now())
+  expiresAt      DateTime? // blank = no time limit
+  expiryKm       Int? // blank = no km limit
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  uses FreeServiceUse[]
+
+  @@index([organizationId, status])
+  @@index([vehicleId, status])
+  @@index([customerId])
+}
+
+model FreeServiceUse {
+  id              String                 @id @default(uuid())
+  entitlementId   String
+  entitlement     FreeServiceEntitlement @relation(fields: [entitlementId], references: [id], onDelete: Cascade)
+  serviceRecordId String                 @unique
+  serviceRecord   ServiceRecord          @relation(fields: [serviceRecordId], references: [id], onDelete: Cascade)
+  sequence        Int // the "#n of total" this service was
+  mileage         String?
+  branchId        String?
+  createdAt       DateTime               @default(now())
+
+  @@index([entitlementId])
 }

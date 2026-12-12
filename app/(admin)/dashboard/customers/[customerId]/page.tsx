@@ -1,5 +1,7 @@
 import { notFound, redirect } from "next/navigation"
-import { UserRole } from "@prisma/client"
+import { prisma } from "@/lib/prisma"
+import { isOwner } from "@/lib/permissions"
+import { loadFreeServiceCards } from "@/lib/free-services-server"
 import { getAuthSession } from "@/lib/auth"
 import { getCustomerProfile } from "@/app/actions/customers"
 import { getCustomerDeliveryOrders } from "@/app/actions/documents"
@@ -49,11 +51,16 @@ export default async function CustomerDetailPage({ params, searchParams }: Custo
   const doResult = await getCustomerDeliveryOrders(customerId)
   const deliveryOrders = doResult.success ? doResult.data : null
 
+  const profile = res.data as CustomerProfileData
+  const vehicleIds = Array.from(new Set(profile.sales.flatMap((sale) => sale.items.map((item) => item.vehicle.id))))
+  const freeServiceCards = await loadFreeServiceCards(prisma, session.user.organizationId, vehicleIds)
+
   return (
     <div className="space-y-6">
       <CustomerProfile
         customer={res.data as CustomerProfileData}
-        canManageFreeServiceEntitlement={session.user.role === UserRole.OrgAdmin}
+        canManageFreeServiceEntitlement={isOwner(session.user)}
+        freeServiceCards={freeServiceCards}
         initialTab={tab}
         deliveryOrders={deliveryOrders}
       />

@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation"
 import { getSaleChargeSettings } from "@/app/actions/sale-charge-settings"
+import { getFreeServiceSettings } from "@/app/actions/free-services"
+import { FreeServiceSettingsCard } from "@/components/settings/free-service-settings-card"
 import { getSupplierRmvDefault } from "@/app/actions/supplier-bike-payments"
 import { SupplierRmvDefaultCard } from "@/components/settings/supplier-rmv-default-card"
 import { SaleChargeSettingsForm } from "@/components/settings/sale-charge-settings-form"
@@ -19,11 +21,12 @@ export default async function SaleChargesPage() {
   // Owner / admin only
   if (!isOwner(session.user)) redirect("/dashboard")
 
-  const [settings, supplierRmv] = await Promise.all([getSaleChargeSettings(), getSupplierRmvDefault()])
+  const [settings, supplierRmv, freeServiceSettings] = await Promise.all([getSaleChargeSettings(), getSupplierRmvDefault(), getFreeServiceSettings()])
   return (
     <div className="w-full">
       <SaleChargeSettingsForm settings={settings} />
       <SupplierRmvDefaultCard amount={supplierRmv} />
+      <FreeServiceSettingsCard settings={freeServiceSettings} />
     </div>
   )
 }

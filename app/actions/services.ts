@@ -10,6 +10,8 @@ import { ServiceType, UserRole, VehicleStatus } from "@prisma/client"
 import type { Prisma } from "@prisma/client"
 import { activeSale } from "@/lib/sale-status"
 import { changeStock, lockItems } from "@/lib/parts-stock-server"
+import { recordAudit } from "@/lib/audit"
+import { consumeFreeService, findActiveEntitlement, restoreFreeService } from "@/lib/free-services-server"
 
 type ServiceRecordWithParts = Prisma.ServiceRecordGetPayload<{
   include: { serviceJob: { include: { parts: true } } }
@@ -73,16 +75,16 @@ async function restoreCompletedServiceResources(
   actor: { id: string; name: string },
 ) {
   if (record.serviceType === ServiceType.Free) {
-    const restored = await tx.vehicle.updateMany({
-      where: {
-        id: record.vehicleId,
-        organizationId,
-        freeServicesUsed: { gt: 0 },
-      },
-      data: { freeServicesUsed: { decrement: 1 } },
-    })
-    if (restored.count !== 1) {
-      throw new Error("Unable to restore the vehicle's free-service balance.")
+    // Voiding or deleting the job gives its free service back.
+    const restored = await restoreFreeService(tx, record.id)
+    if (restored) {
+      await recordAudit(tx, { id: actor.id, name: actor.name, organizationId, branchId: record.branchId }, {
+        action: "FREE_SERVICE_RESTORED",
+        entityType: "ServiceRecord",
+        entityId: record.id,
+        branchId: record.branchId,
+        description: `Free service given back (job JOB-${record.id.slice(0, 8).toUpperCase()} voided or deleted)`,
+      })
     }
   }
 
@@ -295,63 +297,24 @@ export async function getVehicleFreeServiceStatus(vehicleId: string) {
         status: VehicleStatus.Sold,
         ...(user.role === UserRole.Technician ? { branchId: user.branchId! } : {}),
       },
-      select: {
-        freeServiceEntitlement: true,
-        freeServicesUsed: true,
-      },
+      select: { id: true },
     })
     if (!vehicle) throw new Error("Vehicle not found in your dealership records.")
 
+    const e = await findActiveEntitlement(prisma, organizationId, vehicle.id)
     return {
       success: true,
       data: {
-        ...vehicle,
-        remaining: Math.max(0, vehicle.freeServiceEntitlement - vehicle.freeServicesUsed),
+        hasEntitlement: Boolean(e),
+        total: e?.total ?? 0,
+        used: e?.used ?? 0,
+        expiresAt: e?.expiresAt ? e.expiresAt.toISOString() : null,
+        expiryKm: e?.expiryKm ?? null,
+        status: e?.status ?? "ACTIVE",
       },
     }
   } catch (error) {
     console.error("getVehicleFreeServiceStatus error:", error)
-    return { success: false, error: (error as Error).message }
-  }
-}
-
-export async function setVehicleFreeServiceEntitlement(
-  vehicleId: string,
-  entitlement: number,
-) {
-  try {
-    const { organizationId, user } = await requireServiceAccess()
-    if (user.role !== UserRole.OrgAdmin) {
-      throw new Error("Only organization admins can update free-service entitlements.")
-    }
-    if (!vehicleId?.trim() || !Number.isInteger(entitlement) || entitlement < 0) {
-      throw new Error("Enter a valid non-negative whole-number entitlement.")
-    }
-
-    const result = await prisma.vehicle.updateMany({
-      where: {
-        id: vehicleId,
-        organizationId,
-        freeServicesUsed: { lte: entitlement },
-      },
-      data: { freeServiceEntitlement: entitlement },
-    })
-    if (result.count !== 1) {
-      const vehicle = await prisma.vehicle.findFirst({
-        where: { id: vehicleId, organizationId },
-        select: { freeServicesUsed: true },
-      })
-      if (!vehicle) throw new Error("Vehicle not found in your dealership records.")
-      throw new Error(
-        `Entitlement cannot be less than the ${vehicle.freeServicesUsed} free service(s) already used.`,
-      )
-    }
-
-    revalidatePath("/dashboard/customers")
-    revalidatePath("/dashboard/services")
-    return { success: true }
-  } catch (error) {
-    console.error("setVehicleFreeServiceEntitlement error:", error)
     return { success: false, error: (error as Error).message }
   }
 }
@@ -420,7 +383,8 @@ export async function completeServiceJob(input: CreateServiceRecordInput) {
       throw new Error("Please enter service details / work description.")
     }
 
-    const laborCost = Number(input.totalCost)
+    // A free service never charges labour (parts used are still charged).
+    const laborCost = input.serviceType === ServiceType.Free ? 0 : Number(input.totalCost)
     if (!Number.isFinite(laborCost) || laborCost < 0) {
       throw new Error("Service labor cost must be zero or greater.")
     }
@@ -476,20 +440,6 @@ export async function completeServiceJob(input: CreateServiceRecordInput) {
         throw new Error("Technicians can only complete service jobs at their assigned branch.")
       }
 
-      if (input.serviceType === ServiceType.Free) {
-        const usage = await tx.vehicle.updateMany({
-          where: {
-            id: vehicle.id,
-            organizationId,
-            freeServicesUsed: { lt: vehicle.freeServiceEntitlement },
-          },
-          data: { freeServicesUsed: { increment: 1 } },
-        })
-        if (usage.count !== 1) {
-          throw new Error("No free maintenance services remain for this vehicle.")
-        }
-      }
-
       const partIds = [...selectedParts.keys()]
       const spareParts = partIds.length
         ? await tx.sparePart.findMany({
@@ -540,6 +490,24 @@ export async function completeServiceJob(input: CreateServiceRecordInput) {
           refId: serviceRecord.id,
           reason: "Used on a service job",
           actor: { id: user.id, name: user.name },
+        })
+      }
+
+      if (input.serviceType === ServiceType.Free) {
+        // Uses one of the bike's free services (blocked when none left, expired, or over the km limit).
+        const used = await consumeFreeService(tx, {
+          organizationId,
+          vehicleId: vehicle.id,
+          serviceRecordId: serviceRecord.id,
+          branchId: input.branchId,
+          mileage: input.inMileage?.trim() || null,
+        })
+        await recordAudit(tx, { id: user.id, name: user.name, organizationId, branchId: user.branchId }, {
+          action: "FREE_SERVICE_USED",
+          entityType: "ServiceRecord",
+          entityId: serviceRecord.id,
+          branchId: input.branchId,
+          description: `${vehicle.chassisNumber}: free service #${used.sequence} of ${used.total} used (job JOB-${serviceRecord.id.slice(0, 8).toUpperCase()})`,
         })
       }
 

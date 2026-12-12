@@ -7,6 +7,11 @@ import { TransferOwnershipDialog } from "@/components/bikes/transfer-ownership-d
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { colomboDateKey } from "@/lib/dates"
+import { getAuthSession } from "@/lib/auth"
+import { isOwner } from "@/lib/permissions"
+import { prisma } from "@/lib/prisma"
+import { loadFreeServiceCards } from "@/lib/free-services-server"
+import { FreeServiceCard } from "@/components/services/free-service-card"
 
 export const instant = false
 
@@ -28,6 +33,8 @@ export default async function BikeDetailsPage({ params }: { params: Promise<{ ve
   const { vehicleId } = await params
   const bike = await getBikeDetails(vehicleId)
   if (!bike) notFound()
+  const session = await getAuthSession()
+  const [freeServiceCard] = bike.sale && session?.user?.organizationId ? await loadFreeServiceCards(prisma, session.user.organizationId, [bike.id]) : []
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6">
@@ -56,7 +63,7 @@ export default async function BikeDetailsPage({ params }: { params: Promise<{ ve
             <Field label="Chassis number" value={<span className="font-mono">{bike.chassisNumber}</span>} />
             <Field label="Motor number" value={bike.motorNumber} />
             <Field label="Charging serial" value={bike.chargingSerialNumber} />
-            <Field label="Battery serial" value={bike.batterySerialNumber} />
+            {bike.batterySerialNumber ? <Field label="Battery serial" value={bike.batterySerialNumber} /> : null}
             <Field label="Colour" value={bike.color} />
             <Field label="Year" value={bike.year} />
             <Field label="Showroom" value={bike.branchName} />
@@ -116,6 +123,17 @@ export default async function BikeDetailsPage({ params }: { params: Promise<{ ve
                     RMV registration is in the name of <strong className="text-foreground">{bike.dmtOwnerName}</strong>.
                   </p>
                 )}
+              </CardContent>
+            </Card>
+          )}
+          {freeServiceCard && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Free services</CardTitle>
+                <CardDescription>Included with the sale: total, used, remaining, expiry and the jobs that used them.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <FreeServiceCard card={freeServiceCard} canAdjust={isOwner(session!.user)} />
               </CardContent>
             </Card>
           )}

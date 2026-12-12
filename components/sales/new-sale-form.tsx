@@ -139,6 +139,8 @@ interface NewSaleFormProps {
   freeItems?: Array<{ id: string; name: string }>
   /** Customer-paid charges added to this sale (RMV by payment type, optional third-party insurance). */
   saleCharges?: SaleChargeSettings
+  /** Default number of free services for a new sale (Settings → Sale charges). */
+  defaultFreeServices?: number
   /** Active spare parts & accessories with their stock per branch (sold on the same invoice). */
   partItems?: PosPartItem[]
   recentSales?: Array<{
@@ -187,6 +189,7 @@ export function NewSaleForm({
   canManageCommission = false,
   freeItems = [],
   partItems = [],
+  defaultFreeServices = 3,
   saleCharges = {
     rmvChargeFinance: DEFAULT_RMV_CHARGE_FINANCE,
     rmvChargeCash: DEFAULT_RMV_CHARGE_CASH,
@@ -216,7 +219,7 @@ export function NewSaleForm({
   const advanceRequestId = React.useRef(0)
   const form = useForm<CreateNewSaleInput>({
     resolver: zodResolver(createNewSaleSchema),
-    defaultValues,
+    defaultValues: { ...defaultValues, freeServices: defaultFreeServices },
   })
   const customerId = useWatch({ control: form.control, name: "customerId" })
   const vehicleId = useWatch({ control: form.control, name: "vehicleId" })
@@ -505,7 +508,7 @@ export function NewSaleForm({
       }
 
       toast.success(`Sale completed. Invoice ${result.invoiceNumber} is ready.`)
-      form.reset(defaultValues)
+      form.reset({ ...defaultValues, freeServices: defaultFreeServices })
       setPartDrafts([])
       setPendingAdvance(null)
       setCustomerQuery("")
@@ -870,12 +873,12 @@ export function NewSaleForm({
                   id="sale-free-services"
                   type="number"
                   min={0}
-                  max={20}
+                  max={10}
                   step={1}
                   {...form.register("freeServices", { valueAsNumber: true })}
                   aria-invalid={Boolean(form.formState.errors.freeServices)}
                 />
-                <p className="text-xs text-muted-foreground">Complimentary service visits included.</p>
+                <p className="text-xs text-muted-foreground">Complimentary service visits included (0–10). Tracked against the bike from the day of sale.</p>
                 {form.formState.errors.freeServices && (
                   <p role="alert" className="text-xs text-destructive">
                     {form.formState.errors.freeServices.message}

@@ -411,12 +411,12 @@ export function SaleOverview({ sale, canCancel = false, documents = null, additi
                     High-Voltage Battery Pack
                   </span>
                   <div className="text-xs space-y-1">
-                    <p className="text-muted-foreground">
-                      Battery Serial:{" "}
-                      <span className="font-mono font-bold text-foreground">
-                        {vehicle?.batterySerialNumber || "Registered with Manufacturer"}
-                      </span>
-                    </p>
+                    {vehicle?.batterySerialNumber ? (
+                      <p className="text-muted-foreground">
+                        Battery Serial:{" "}
+                        <span className="font-mono font-bold text-foreground">{vehicle.batterySerialNumber}</span>
+                      </p>
+                    ) : null}
                     <p className="text-muted-foreground">
                       Pack Capacity:{" "}
                       <span className="font-medium text-foreground">{model?.batteryCapacity || "Standard"}</span>

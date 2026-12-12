@@ -108,6 +108,10 @@ export type AuditAction =
   | "EXPENSE_EDITED"
   | "EXPENSE_VOIDED"
   | "EXPENSE_RECEIPT_CHANGED"
+  | "FREE_SERVICE_USED"
+  | "FREE_SERVICE_RESTORED"
+  | "FREE_SERVICE_ADJUSTED"
+  | "FREE_SERVICE_SETTINGS_CHANGED"
   | "EXPENSE_CATEGORIES_CHANGED"
   | "RECURRING_EXPENSE_SAVED"
   | "OTHER_INCOME_RECORDED"
@@ -218,6 +222,10 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   EXPENSE_EDITED: "Expense edited",
   EXPENSE_VOIDED: "Expense voided",
   EXPENSE_RECEIPT_CHANGED: "Expense receipt uploaded / removed",
+  FREE_SERVICE_USED: "Free service used on a job",
+  FREE_SERVICE_RESTORED: "Free service given back (job voided / deleted)",
+  FREE_SERVICE_ADJUSTED: "Free services adjusted by the owner",
+  FREE_SERVICE_SETTINGS_CHANGED: "Free-service defaults / validity changed",
   EXPENSE_CATEGORIES_CHANGED: "Expense categories changed",
   RECURRING_EXPENSE_SAVED: "Recurring expense added / changed",
   OTHER_INCOME_RECORDED: "Other income recorded",

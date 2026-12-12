@@ -3,8 +3,6 @@
 import * as React from "react"
 import { useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { toast } from "sonner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Table,
@@ -24,7 +22,6 @@ import {
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
   ArrowLeft,
   Phone,
@@ -44,7 +41,8 @@ import { CustomerType, PaymentMethod, ServiceType, DMTStatus } from "@prisma/cli
 import { formatLKR } from "@/lib/currency"
 import type { DeliveryOrdersData } from "@/app/actions/documents"
 import { StageBadge } from "@/components/documents/delivery-orders-view"
-import { setVehicleFreeServiceEntitlement } from "@/app/actions/services"
+import { FreeServiceCard } from "@/components/services/free-service-card"
+import type { FreeServiceCardData } from "@/lib/free-services-server"
 import { EditCustomerDialog } from "@/components/customers/edit-customer-dialog"
 import { DMT_STATUS_LABELS, normaliseStoredStatus } from "@/lib/dmt"
 
@@ -163,6 +161,8 @@ export interface CustomerProfileData {
 interface CustomerProfileProps {
   customer: CustomerProfileData
   canManageFreeServiceEntitlement: boolean
+  /** One free-service entitlement card per bike (total, used, remaining, expiry, history). */
+  freeServiceCards?: FreeServiceCardData[]
   /** Opens on this tab ("purchases" | "documents" | "delivery-orders" | "services"). */
   initialTab?: string
   /** Null when the user may not see Received Documents (the links and the Delivery Orders tab are then hidden). */
@@ -172,6 +172,7 @@ interface CustomerProfileProps {
 export function CustomerProfile({
   customer,
   canManageFreeServiceEntitlement,
+  freeServiceCards = [],
   initialTab,
   deliveryOrders = null,
 }: CustomerProfileProps) {
@@ -180,39 +181,6 @@ export function CustomerProfile({
   const [activeTab, setActiveTab] = useState<string>(
     initialTab === "documents" || initialTab === "services" || (initialTab === "delivery-orders" && canViewDocs) ? initialTab : "purchases",
   )
-  const [entitlementDrafts, setEntitlementDrafts] = useState<Record<string, string>>({})
-  const [savingEntitlementFor, setSavingEntitlementFor] = useState<string | null>(null)
-  const router = useRouter()
-
-  const customerVehicles = Array.from(
-    new Map(
-      customer.sales.flatMap((sale) => sale.items.map((item) => [item.vehicle.id, item.vehicle] as const)),
-    ).values(),
-  )
-
-  const handleSaveEntitlement = async (vehicleId: string, currentEntitlement: number) => {
-    const rawValue = entitlementDrafts[vehicleId] ?? String(currentEntitlement)
-    const value = Number(rawValue)
-    if (!Number.isInteger(value) || value < 0) {
-      toast.error("Enter a non-negative whole-number entitlement.")
-      return
-    }
-
-    setSavingEntitlementFor(vehicleId)
-    try {
-      const result = await setVehicleFreeServiceEntitlement(vehicleId, value)
-      if (!result.success) {
-        toast.error(result.error || "Failed to save the free-service entitlement.")
-        return
-      }
-      toast.success("Free-service entitlement updated.")
-      router.refresh()
-    } catch (error) {
-      toast.error((error as Error).message || "Failed to save the free-service entitlement.")
-    } finally {
-      setSavingEntitlementFor(null)
-    }
-  }
 
   const getInitials = (name: string) => {
     return name
@@ -811,80 +779,19 @@ export function CustomerProfile({
             <CardHeader className="pb-3 border-b border-border/40">
               <CardTitle className="text-base font-bold flex items-center gap-2">
                 <Bike className="size-4 text-emerald-600" />
-                Free-Service Balances by Vehicle
+                Free Services by Vehicle
               </CardTitle>
               <CardDescription className="text-xs">
-                Only completed free maintenance services use this balance. Paid and warranty jobs do not.
+                Each bike's free services: total, used, remaining, expiry and the jobs that used them.
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 p-4 sm:grid-cols-2">
-              {customerVehicles.length === 0 ? (
+              {freeServiceCards.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No purchased vehicles are linked to this customer.</p>
               ) : (
-                customerVehicles.map((vehicle) => {
-                  const remaining = Math.max(
-                    0,
-                    vehicle.freeServiceEntitlement - vehicle.freeServicesUsed,
-                  )
-                  const draft = entitlementDrafts[vehicle.id] ?? String(vehicle.freeServiceEntitlement)
-
-                  return (
-                    <div key={vehicle.id} className="rounded-xl border border-border/60 bg-background p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-foreground">
-                            {vehicle.vehicleModel.brand} {vehicle.vehicleModel.modelName}
-                          </p>
-                          <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-                            VIN: {vehicle.chassisNumber}
-                          </p>
-                        </div>
-                        <Badge
-                          variant="outline"
-                          className="shrink-0 border-emerald-500/30 bg-emerald-500/10 font-bold text-emerald-700 dark:text-emerald-400"
-                        >
-                          {remaining} remaining
-                        </Badge>
-                      </div>
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        {vehicle.freeServicesUsed} used of {vehicle.freeServiceEntitlement} included
-                      </p>
-                      {canManageFreeServiceEntitlement && (
-                        <div className="mt-3 flex items-center gap-2">
-                          <label htmlFor={`free-entitlement-${vehicle.id}`} className="text-xs font-medium">
-                            Total entitlement
-                          </label>
-                          <Input
-                            id={`free-entitlement-${vehicle.id}`}
-                            type="number"
-                            min={vehicle.freeServicesUsed}
-                            step="1"
-                            value={draft}
-                            onChange={(event) =>
-                              setEntitlementDrafts((current) => ({
-                                ...current,
-                                [vehicle.id]: event.target.value,
-                              }))
-                            }
-                            className="h-8 w-20 text-xs"
-                          />
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={savingEntitlementFor === vehicle.id}
-                            onClick={() =>
-                              void handleSaveEntitlement(vehicle.id, vehicle.freeServiceEntitlement)
-                            }
-                            className="h-8 text-xs"
-                          >
-                            {savingEntitlementFor === vehicle.id ? "Saving..." : "Save"}
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })
+                freeServiceCards.map((card) => (
+                  <FreeServiceCard key={card.vehicleId} card={card} canAdjust={canManageFreeServiceEntitlement} />
+                ))
               )}
             </CardContent>
           </Card>
