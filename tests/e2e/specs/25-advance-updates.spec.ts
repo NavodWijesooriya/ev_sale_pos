@@ -11,9 +11,14 @@ async function cashierUser() {
 
 test.describe.serial("advance payments: model booking, staff, refund permission, date filters", () => {
   let modelAdvanceId = ""
+  // A model made for this run only: it has no stock and no advances from earlier specs or earlier runs.
+  const modelName = `Booking ${Date.now()}`
+  const modelLabel = `E2E ${modelName}`
 
   test("staff books an advance for a model that is not in stock", async ({ browser }) => {
-    const model = await db.vehicleModel.findFirstOrThrow({ where: { organizationId: fx.orgId, modelName: "Bike B2" } })
+    const model = await db.vehicleModel.create({
+      data: { organizationId: fx.orgId, brand: "E2E", modelName, defaultPrice: 350000, minDownPayment: 70000, batteryCapacity: "72V 40Ah", range: "120 km" },
+    })
     expect(await db.vehicle.count({ where: { organizationId: fx.orgId, vehicleModelId: model.id, status: "AVAILABLE" } })).toBe(0)
 
     const { page, close } = await pageAs(browser, "cashier")
@@ -25,18 +30,18 @@ test.describe.serial("advance payments: model booking, staff, refund permission,
     await customer.fill(C.advModel.name)
     await dialog.getByRole("option", { name: new RegExp(C.advModel.name) }).first().click()
     await dialog.locator("#adv-model").click()
-    await page.getByRole("option", { name: /E2E Bike B2/ }).click()
+    await page.getByRole("option", { name: new RegExp(modelLabel) }).click()
     await dialog.getByLabel("Advance Amount (Rs.) *").fill("40000")
     await dialog.getByRole("button", { name: "Record Advance" }).click()
 
     await expect
-      .poll(() => db.advancePayment.count({ where: { organizationId: fx.orgId, customerId: C.advModel.id } }), { timeout: 90_000 })
+      .poll(() => db.advancePayment.count({ where: { organizationId: fx.orgId, customerId: C.advModel.id, vehicleModelId: model.id } }), { timeout: 90_000 })
       .toBe(1)
-    const advance = await db.advancePayment.findFirstOrThrow({ where: { organizationId: fx.orgId, customerId: C.advModel.id } })
+    const advance = await db.advancePayment.findFirstOrThrow({ where: { organizationId: fx.orgId, customerId: C.advModel.id, vehicleModelId: model.id } })
     modelAdvanceId = advance.id
     expect(advance.vehicleId).toBeNull()
     expect(advance.vehicleModelId).toBe(model.id)
-    expect(advance.bikeModel).toBe("E2E Bike B2")
+    expect(advance.bikeModel).toBe(modelLabel)
     expect(advance.status).toBe("PENDING")
     // The staff member who added it is saved automatically.
     expect(advance.staffId).toBe((await cashierUser()).id)
@@ -46,14 +51,14 @@ test.describe.serial("advance payments: model booking, staff, refund permission,
   test("the advance list and the advance report show who added it", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
     await page.goto("/dashboard/sales/advances")
-    const row = page.getByRole("row").filter({ hasText: C.advModel.name })
+    const row = page.getByRole("row").filter({ hasText: C.advModel.name }).filter({ hasText: modelLabel })
     await expect(row.getByTestId("advance-staff")).toHaveText("E2E Cashier")
-    await expect(row).toContainText("E2E Bike B2")
+    await expect(row).toContainText(modelLabel)
     await expect(row).toContainText("Model booking")
 
     await page.goto("/dashboard/sales/advances/reports")
     await expect(page.getByRole("columnheader", { name: "Added By" })).toBeVisible({ timeout: 60_000 })
-    const reportRow = page.getByRole("row").filter({ hasText: C.advModel.name })
+    const reportRow = page.getByRole("row").filter({ hasText: C.advModel.name }).filter({ hasText: modelLabel })
     await expect(reportRow.getByTestId("advance-staff")).toHaveText("E2E Cashier")
     await close()
   })

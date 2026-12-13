@@ -6,7 +6,7 @@
  * Cancelled sales never count.
  */
 
-import { requireAnyPermission } from "@/lib/authorize"
+import { requireAnyPermission, requireUser } from "@/lib/authorize"
 import { CANCELLED_SALE_STATUS } from "@/lib/sale-status"
 import {
   addLine,
@@ -437,7 +437,8 @@ export interface PartsDashboardStats {
 /** Owner only (null for everyone else, and null when anything fails: a card must never take the dashboard down). */
 export async function getPartsDashboardStats(): Promise<PartsDashboardStats | null> {
   try {
-    const user = await requireAnyPermission("VIEW_REPORTS")
+    const user = await requireUser()
+    // Owner only: skip the query for everyone else instead of throwing and logging a PermissionError.
     if (!isOwner(user)) return null
     const organizationId = user.organizationId
     const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Colombo" })

@@ -25,7 +25,7 @@ async function financeChildren(page: Page): Promise<string[]> {
 const EXPECTED: Partial<Record<RoleKey, { entries: string[]; finance: string[] | null }>> = {
   owner: {
     entries: [
-      "Dashboard", "Sales Management", "Finance Management", "Customers", "Received Documents", "GRN Management", "Supplier Management",
+      "Dashboard", "Sales Management", "Finance Management", "Customers", "Received Documents", "GRN Management", "Spare Parts", "Accessories", "Supplier Management",
       "Service Management", "Reports", "Settings", "Help Center",
     ],
     // Bank Deposits now lives under Sales Management (see spec 26).

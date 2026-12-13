@@ -32,6 +32,13 @@ async function searchNic(page: Page, label: string, nic: string) {
   await box.press("Enter")
 }
 
+/** Pick the receiving customer by typing their NIC and choosing the suggestion; their NIC is then shown read-only. */
+async function pickReceiver(page: Page, customer: { name: string; nic: string }) {
+  await page.getByLabel("Receiving customer").fill(customer.nic)
+  await page.getByRole("option", { name: new RegExp(customer.name) }).click({ timeout: 60_000 })
+  await expect(page.getByTestId("receiver-nic")).toContainText(customer.nic)
+}
+
 test.describe.serial("customer advances", () => {
   let useAdvanceId = ""
 
@@ -121,14 +128,16 @@ test.describe.serial("customer advances", () => {
     await close()
   })
 
-  test("transfer by NIC: needs a verified NIC on both sides, moves the amount and keeps the history", async ({ browser }) => {
+  test("transfer by NIC: needs the holder's full NIC, shows the receiver's NIC read-only, moves the amount and keeps the history", async ({ browser }) => {
     const advance = await seedAdvance("advFrom", 80000)
     const { page, close } = await pageAs(browser, "owner")
     await page.goto("/dashboard/sales/advances/transfers")
 
     // NIC verification: a short or unknown NIC finds nobody, so nothing can be transferred.
     await searchNic(page, "Source customer NIC", "910")
-    await expect(page.getByText(/at least 4 characters/i)).toBeVisible()
+    // A partial NIC never searches: only a complete NIC finds the advance holder.
+    await expect(page.getByRole("radio")).toHaveCount(0)
+    await expect(page.getByRole("button", { name: "Transfer advance" })).toBeDisabled()
     await searchNic(page, "Source customer NIC", "910999999")
     await expect(page.getByRole("button", { name: "Transfer advance" })).toBeDisabled()
     await expect(page.getByRole("radio")).toHaveCount(0)
@@ -137,10 +146,9 @@ test.describe.serial("customer advances", () => {
     // earlier search must not replace the newer results.
     await searchNic(page, "Source customer NIC", C.advFrom.nic)
     await page.getByRole("radio", { name: /80,000/ }).check({ timeout: 60_000 })
-    // The transfer is still blocked until the receiving customer is verified by NIC too.
+    // The transfer is still blocked until a receiving customer is chosen.
     await expect(page.getByRole("button", { name: "Transfer advance" })).toBeDisabled()
-    await searchNic(page, "Receiving customer NIC", C.advTo.nic)
-    await page.getByRole("radio", { name: new RegExp(C.advTo.name) }).check({ timeout: 60_000 })
+    await pickReceiver(page, C.advTo)
     await page.getByLabel("3. Amount to transfer (Rs.)").fill("50000")
     await page.getByLabel("Note (optional)").fill("E2E partial transfer")
     await page.getByRole("button", { name: "Transfer advance" }).click()
@@ -170,8 +178,7 @@ test.describe.serial("customer advances", () => {
     // Move the remaining 30,000: the source advance becomes TRANSFERRED and a second history row exists.
     await searchNic(page, "Source customer NIC", C.advFrom.nic)
     await page.getByRole("radio", { name: /30,000/ }).check({ timeout: 60_000 })
-    await searchNic(page, "Receiving customer NIC", C.advTo.nic)
-    await page.getByRole("radio", { name: new RegExp(C.advTo.name) }).check({ timeout: 60_000 })
+    await pickReceiver(page, C.advTo)
     await page.getByRole("button", { name: "Transfer advance" }).click()
     await expect
       .poll(async () => (await db.advancePayment.findUniqueOrThrow({ where: { id: advance.id } })).status, { timeout: 90_000 })
@@ -192,8 +199,7 @@ test.describe.serial("customer advances", () => {
     await page.goto("/dashboard/sales/advances/transfers")
     await searchNic(page, "Source customer NIC", C.advUsed.nic)
     await page.getByRole("radio", { name: /20,000/ }).check({ timeout: 60_000 })
-    await searchNic(page, "Receiving customer NIC", C.advTo.nic)
-    await page.getByRole("radio", { name: new RegExp(C.advTo.name) }).check({ timeout: 60_000 })
+    await pickReceiver(page, C.advTo)
 
     // Meanwhile the advance is used in a sale (simulated directly).
     await db.advancePayment.update({ where: { id: advance.id }, data: { status: "USED" } })

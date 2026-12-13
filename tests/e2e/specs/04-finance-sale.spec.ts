@@ -9,14 +9,14 @@ test.describe.serial("finance sale", () => {
   let saleId = ""
   let invoiceNumber = ""
 
-  test("owner creates a finance sale: Pending FinanceDetail, commission = loan x 3%, insurance commission 0", async ({ browser }) => {
+  test("owner creates a finance sale: Pending FinanceDetail, commission = loan x 3%, dealer full-insurance commission Rs. 2,000", async ({ browser }) => {
     const { page, close } = await pageAs(browser, "owner")
     const sale = await createSale(page, {
       customerName: fx.customers.financeOne.name,
       chassis: "E2E-STOCK-FIN-01",
       paymentType: "FINANCE",
       financeCompany: fx.financeCompany.name,
-      // Full insurance is selected on purpose: finance sales earn no insurance commission.
+      // Full insurance arranged by the dealer earns the insurance company's commission on finance sales too.
       insurance: "FULL_DEALER",
       insuranceCompany: fx.insuranceCompany.name,
     })
@@ -36,7 +36,7 @@ test.describe.serial("finance sale", () => {
     expect(row.financeAmount).toBe(fd.totalFinanceAmount)
     // 3% of the finance amount.
     expect(row.financeCommission).toBeCloseTo(fd.totalFinanceAmount * 0.03, 2)
-    expect(row.insuranceCommission ?? 0).toBe(0)
+    expect(row.insuranceCommission).toBe(2000)
     await close()
   })
 
