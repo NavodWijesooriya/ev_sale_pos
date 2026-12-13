@@ -403,10 +403,12 @@ export function PrintableJobCard({ record }: PrintableJobCardProps) {
                 <strong style={{ color: colors.ink, flex: "0 0 24mm" }}>Motor No.</strong>
                 <span>{record.vehicle.motorNumber || "—"}</span>
               </p>
-              <p style={detailRowStyle}>
-                <strong style={{ color: colors.ink, flex: "0 0 24mm" }}>Battery S/N</strong>
-                <span>{record.vehicle.batterySerialNumber || "—"}</span>
-              </p>
+              {record.vehicle.batterySerialNumber ? (
+                <p style={detailRowStyle}>
+                  <strong style={{ color: colors.ink, flex: "0 0 24mm" }}>Battery S/N</strong>
+                  <span>{record.vehicle.batterySerialNumber}</span>
+                </p>
+              ) : null}
               <p style={detailRowStyle}>
                 <strong style={{ color: colors.ink, flex: "0 0 24mm" }}>Color / Warranty</strong>
                 <span>

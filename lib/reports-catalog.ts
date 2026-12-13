@@ -70,6 +70,7 @@ export const REPORT_CARDS: readonly ReportCard[] = [
   { id: "staff-commission", category: "Commission", title: "Staff commission", description: "Sales and finance commission earned by each staff member, per month.", href: "/dashboard/settings/payroll", icon: "staff", access: { owner: true }, ownerOnly: true },
   // Service
   { id: "service-income", category: "Service", title: "Service income", description: "Labour and parts income from completed service jobs.", href: "/dashboard/reports/service-income", icon: "service", access: { anyPermission: VR } },
+  { id: "free-services", category: "Service", title: "Free services", description: "Free services issued, used, remaining and expiring in 30 days, by branch and model.", href: "/dashboard/reports/free-services", icon: "service", access: { anyPermission: VR } },
   { id: "parts-used", category: "Service", title: "Parts used", description: "Spare parts used on service jobs, by item.", href: "/dashboard/reports/parts-used", icon: "tool", access: { anyPermission: VR } },
   // Accounts (owner only). Expenses and P&L stay under Settings > Business; the cards link there.
   { id: "income-report", category: "Accounts", title: "Income report", description: "Supplier, finance and insurance commission: expected and received, by month.", href: "/dashboard/reports/income", icon: "income", access: { owner: true }, ownerOnly: true },

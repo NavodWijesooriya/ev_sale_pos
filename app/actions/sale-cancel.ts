@@ -9,6 +9,7 @@ import { requirePermission } from "@/lib/authorize"
 import { branchFilter } from "@/lib/permissions"
 import { voidStaffCommissionForSale } from "@/lib/staff-compensation"
 import { returnPartLines } from "@/lib/parts-sale-server"
+import { cancelFreeServices } from "@/lib/free-services-server"
 import {
   CANCEL_REFUND_METHODS,
   CANCEL_TYPES,
@@ -289,6 +290,7 @@ export async function cancelSale(input: CancelSaleInput): Promise<{ success: tru
         const returnedParts = await returnPartLines(tx, user, user.organizationId, { saleId: sale.id }, sale.invoiceNumber, data.reason)
 
         await voidStaffCommissionForSale(tx, sale.id, `Sale cancelled: ${data.reason}`)
+        await cancelFreeServices(tx, sale.id)
 
         const settled = sale.commissionSettlements.filter((s) => s.status === SettlementStatus.SETTLED).map((s) => s.type)
         await tx.commissionSettlement.updateMany({

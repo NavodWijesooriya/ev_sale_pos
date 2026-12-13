@@ -15,6 +15,7 @@ import {
 } from "@/components/sales/new-sale-form"
 import { getAuthSession } from "@/lib/auth"
 import { loadSaleChargeSettings } from "@/lib/sale-charges"
+import { loadFreeServiceSettings } from "@/lib/free-services-server"
 import { loadActiveFreeItems } from "@/lib/free-items"
 import { prisma } from "@/lib/prisma"
 
@@ -136,6 +137,7 @@ export default async function NewSalePage() {
         staff={staffOptions}
         canManageCommission={canManageCommission}
         saleCharges={await loadSaleChargeSettings(prisma, session.user.organizationId)}
+        defaultFreeServices={(await loadFreeServiceSettings(prisma, session.user.organizationId)).defaultFreeServices}
         freeItems={await loadActiveFreeItems(prisma, session.user.organizationId)}
         partItems={partItems}
       />

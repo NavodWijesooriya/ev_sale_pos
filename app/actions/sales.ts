@@ -28,6 +28,7 @@ import { activeSale } from "@/lib/sale-status"
 import { redactForUser } from "@/lib/redact"
 import { saleDoStage, saleRmvInfo } from "@/lib/sales-history-status"
 import { canViewDocuments } from "@/lib/documents"
+import { issueFreeServices } from "@/lib/free-services-server"
 import { commitPartLines, planPartLines } from "@/lib/parts-sale-server"
 import type { AuthorizedUser } from "@/lib/authorize"
 import { bikeSalePrice } from "@/lib/sale-price"
@@ -392,6 +393,17 @@ export async function createNewSale(
       if (partsPlan.lines.length > 0) {
         await commitPartLines(tx, user as AuthorizedUser, organizationId, partsPlan, { saleId: sale.id, invoiceNumber: sale.invoiceNumber })
       }
+
+      // The free-service entitlement for this bike and customer (used = 0, expiry from Settings when set).
+      await issueFreeServices(tx, {
+        organizationId,
+        vehicleId: vehicle.id,
+        customerId: customer.id,
+        saleId: sale.id,
+        branchId: vehicle.branchId,
+        total: data.freeServices,
+        issuedAt: saleDate,
+      })
 
       await recordAudit(tx, actor, {
         action: "SALE_CREATED",

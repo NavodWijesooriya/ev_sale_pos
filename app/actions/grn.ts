@@ -11,6 +11,7 @@ import { redactKeys } from "@/lib/redact"
 import { generateNextGRNNumber, lockGRNNumberSequence } from "@/lib/grn-number"
 import { prisma } from "@/lib/prisma"
 import { ensureBikePayables, loadDefaultRmvCharge } from "@/lib/supplier-bike-payments-server"
+import { bikeYearOptions } from "@/lib/bike-years"
 
 const GRN_BIKE_COLORS = [
   "Pangong Blue",
@@ -23,7 +24,6 @@ export interface GRNBikeInput {
   chassisNumber: string
   motorNumber?: string
   chargingSerialNumber?: string
-  batterySerialNumber: string
   vehicleModelId: string
   year?: number
   color: string
@@ -159,28 +159,19 @@ export async function createGRN(input: CreateGRNInput) {
     if (new Set(chassisNumbers).size !== chassisNumbers.length) {
       throw new Error("Chassis numbers must be unique within the GRN.")
     }
-    // Battery serial: required for every bike, upper-cased like the chassis number, unique across all bikes.
-    const batterySerials = input.bikes.map((bike) => (bike.batterySerialNumber ?? "").replace(/\s+/g, "").toUpperCase())
-    if (batterySerials.some((serial) => !serial)) {
-      throw new Error("Battery serial number is required for every bike.")
-    }
-    if (new Set(batterySerials).size !== batterySerials.length) {
-      throw new Error("Battery serial numbers must be unique within the GRN.")
-    }
     if (input.bikes.some((bike) => !GRN_BIKE_COLORS.some((color) => color === bike.color))) {
       throw new Error("Select a valid color for every bike.")
     }
     if (input.bikes.some((bike) =>
       bike.year !== undefined &&
-      (!Number.isInteger(bike.year) || bike.year < 1900 || bike.year > 2200),
+      !bikeYearOptions().includes(bike.year),
     )) {
-      throw new Error("Enter a valid year for each bike.")
+      throw new Error("Select a valid year for each bike.")
     }
     if (input.bikes.some((bike) =>
       bike.chassisNumber.length > 120 ||
       (bike.motorNumber?.length ?? 0) > 120 ||
-      (bike.chargingSerialNumber?.length ?? 0) > 120 ||
-      (bike.batterySerialNumber?.length ?? 0) > 120,
+      (bike.chargingSerialNumber?.length ?? 0) > 120,
     )) {
       throw new Error("Bike serial numbers must not exceed 120 characters.")
     }
@@ -191,16 +182,6 @@ export async function createGRN(input: CreateGRNInput) {
     })
     if (duplicates.length) {
       throw new Error(`Chassis number(s) already exist: ${duplicates.map((vehicle) => vehicle.chassisNumber).join(", ")}`)
-    }
-
-    const batteryClashes = await prisma.vehicle.findMany({
-      where: { batterySerialNumber: { in: batterySerials } },
-      select: { batterySerialNumber: true },
-    })
-    if (batteryClashes.length) {
-      throw new Error(
-        `Battery serial number(s) already exist: ${batteryClashes.map((vehicle) => vehicle.batterySerialNumber).join(", ")}`,
-      )
     }
 
     const grn = await prisma.$transaction(async (tx) => {
@@ -237,7 +218,6 @@ export async function createGRN(input: CreateGRNInput) {
         unitGrnNumber: `${batchCode}${String(index + 1).padStart(2, "0")}`,
         motorNumber: bike.motorNumber?.trim() || null,
         chargingSerialNumber: bike.chargingSerialNumber?.trim() || null,
-        batterySerialNumber: batterySerials[index],
         year: bike.year ?? null,
         color: bike.color,
         status: VehicleStatus.AVAILABLE,

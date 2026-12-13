@@ -48,7 +48,7 @@ export const createNewSaleSchema = z.object({
   warrantyOption: z.enum(saleWarrantyOptions, { error: "Select a warranty option." }),
   // Ids of the active free items the customer gets; the server saves their names on the sale.
   freeItemIds: z.array(z.string().trim().min(1)).max(100),
-  freeServices: z.number().int().min(0),
+  freeServices: z.number().int().min(0, "Free services cannot be negative.").max(10, "Free services cannot be more than 10."),
   advancePaymentId: z.string().trim().optional().or(z.literal("")),
   financeCompanyId: z.string().trim().optional().or(z.literal("")),
   financeAmount: z.number().min(0).optional().nullable(),

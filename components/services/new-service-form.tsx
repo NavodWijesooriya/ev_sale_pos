@@ -64,6 +64,7 @@ import {
   registerExternalVehicle,
 } from "@/app/actions/services"
 import { ServiceType } from "@prisma/client"
+import { freeServiceState } from "@/lib/free-services"
 import { formatLKR } from "@/lib/currency"
 
 export interface SoldVehicleItem {
@@ -180,9 +181,12 @@ export function NewServiceForm({
   )
   const [serviceType, setServiceType] = useState<ServiceType>(ServiceType.Paid)
   const [freeServiceStatus, setFreeServiceStatus] = useState<{
-    freeServiceEntitlement: number
-    freeServicesUsed: number
-    remaining: number
+    hasEntitlement: boolean
+    total: number
+    used: number
+    expiresAt: string | null
+    expiryKm: number | null
+    status: string
   } | null>(null)
   const [isLoadingFreeServiceStatus, setIsLoadingFreeServiceStatus] = useState(false)
   const [description, setDescription] = useState("")
@@ -237,6 +241,12 @@ export function NewServiceForm({
     [selectedParts, spareParts],
   )
   const partsTotal = selectedPartDetails.reduce((sum, item) => sum + item.total, 0)
+  // Free-service balance for this bike, re-checked against the mileage typed on the job.
+  const freeState = useMemo(
+    () => (freeServiceStatus?.hasEntitlement ? freeServiceState(freeServiceStatus, { mileage: inMileage }) : null),
+    [freeServiceStatus, inMileage],
+  )
+  const canUseFreeService = Boolean(freeState?.canUse)
   const serviceTotal = (typeof totalCost === "number" ? totalCost : 0) + partsTotal
 
   // Resolve associated customer from vehicle's sale record or list
@@ -288,14 +298,8 @@ export function NewServiceForm({
 
   // Handle service type change
   const handleServiceTypeChange = (type: ServiceType) => {
-    if (
-      type === ServiceType.Free &&
-      (!selectedVehicle ||
-        isLoadingFreeServiceStatus ||
-        freeServiceStatus === null ||
-        freeServiceStatus.remaining <= 0)
-    ) {
-      toast.error("No free maintenance services remain for this vehicle.")
+    if (type === ServiceType.Free && (!selectedVehicle || isLoadingFreeServiceStatus || !canUseFreeService)) {
+      toast.error(freeState?.blockedLabel ?? "No free services left")
       return
     }
     setServiceType(type)
@@ -313,7 +317,6 @@ export function NewServiceForm({
     setFreeServiceStatus(null)
     setIsLoadingFreeServiceStatus(false)
     setServiceType(ServiceType.Paid)
-    setServiceType(ServiceType.Free)
     setDescription("")
     setTotalCost("")
     setInMileage("")
@@ -395,11 +398,8 @@ export function NewServiceForm({
       toast.error("Please select a sold vehicle for service.")
       return
     }
-    if (
-      serviceType === ServiceType.Free &&
-      (!freeServiceStatus || freeServiceStatus.remaining <= 0)
-    ) {
-      toast.error("No free maintenance services remain for this vehicle.")
+    if (serviceType === ServiceType.Free && !canUseFreeService) {
+      toast.error(freeState?.blockedLabel ?? "No free services left")
       return
     }
 
@@ -596,13 +596,15 @@ export function NewServiceForm({
                     aria-live="polite"
                     className="flex items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs"
                   >
-                    <span className="font-semibold text-foreground">Remaining Free Services</span>
-                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                    <span className="font-semibold text-foreground">Free services</span>
+                    <span className="text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
                       {isLoadingFreeServiceStatus
                         ? "Checking..."
-                        : freeServiceStatus
-                          ? `${freeServiceStatus.remaining} of ${freeServiceStatus.freeServiceEntitlement}`
-                          : "Unavailable"}
+                        : !freeServiceStatus
+                          ? "Unavailable"
+                          : freeState
+                            ? `${freeState.remaining} of ${freeState.total} remaining${freeState.expiresAt ? ` · expires ${new Date(freeState.expiresAt).toLocaleDateString("en-LK", { year: "numeric", month: "short", day: "numeric" })}` : ""}${freeState.blockedLabel ? ` · ${freeState.blockedLabel}` : ""}`
+                            : "No free services"}
                     </span>
                   </div>
                 </div>
@@ -629,14 +631,8 @@ export function NewServiceForm({
               {/* Service Type Selection Pills */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold">Service Type <span className="text-destructive">*</span></Label>
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 gap-3">
                   {[
-                    {
-                      id: ServiceType.Free,
-                      label: "Free Maintenance Service",
-                      desc: "Uses one included free service",
-                      color: "border-emerald-500 text-emerald-600 bg-emerald-500/5",
-                    },
                     {
                       id: ServiceType.Warranty,
                       label: "Warranty Claim",
@@ -654,13 +650,6 @@ export function NewServiceForm({
                       type="button"
                       key={st.id}
                       onClick={() => handleServiceTypeChange(st.id)}
-                      disabled={
-                        st.id === ServiceType.Free &&
-                        (!selectedVehicle ||
-                          isLoadingFreeServiceStatus ||
-                          freeServiceStatus === null ||
-                          freeServiceStatus.remaining <= 0)
-                      }
                       aria-pressed={serviceType === st.id}
                       className={`p-3 rounded-xl border text-left transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
                         serviceType === st.id
@@ -673,6 +662,33 @@ export function NewServiceForm({
                     </button>
                   ))}
                 </div>
+                <label
+                  className={`mt-2 flex items-start gap-2 rounded-xl border p-3 text-xs ${
+                    serviceType === ServiceType.Free ? "border-emerald-500 bg-emerald-500/5" : "border-border/60"
+                  } ${canUseFreeService ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
+                >
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={serviceType === ServiceType.Free}
+                    disabled={!canUseFreeService && serviceType !== ServiceType.Free}
+                    onChange={(e) => handleServiceTypeChange(e.target.checked ? ServiceType.Free : ServiceType.Paid)}
+                  />
+                  <span>
+                    <span className="block font-bold text-foreground">
+                      {freeState && freeState.canUse
+                        ? `Use free service (#${freeState.nextNumber} of ${freeState.total})`
+                        : "Use free service"}
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      {!selectedVehicle
+                        ? "Select a bike first."
+                        : freeState
+                          ? freeState.blockedLabel ?? "Labour charge becomes Rs. 0. Spare parts are still charged."
+                          : "No free services left"}
+                    </span>
+                  </span>
+                </label>
               </div>
 
               {/* Servicing Workshop Branch */}
