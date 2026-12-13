@@ -198,11 +198,14 @@ test.describe.serial("inter-branch stock transfer", () => {
     await b.close()
 
     const o = await pageAs(browser, "owner")
-    await o.page.goto("/dashboard/reports")
-    await expect(o.page.getByText("Dead Stock & EV Bike Inventory Aging Analysis")).toBeVisible({ timeout: 60_000 })
+    // Stock aging now lives in the Reports hub; drill down from the receiving branch to its bikes.
+    await o.page.goto("/dashboard/reports/stock-aging")
+    await expect(o.page.getByRole("heading", { name: "Stock aging" })).toBeVisible({ timeout: 60_000 })
+    await o.page.getByRole("button", { name: "By branch" }).click()
+    await o.page.getByRole("row").filter({ hasText: fx.branchB.name }).first().click()
     const row = o.page.getByRole("row").filter({ hasText: AGED })
-    await expect(row).toContainText(fx.branchB.name)
-    await expect(row).toContainText("120 Days (Critical)")
+    // The bike keeps its original GRN date: still 120 days old after the transfer.
+    await expect(row).toContainText("120")
     await o.close()
   })
 

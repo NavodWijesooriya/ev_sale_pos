@@ -93,7 +93,7 @@ test.describe.serial("POS: quick-add customer and the bike's own price", () => {
     await option.click()
     // ...and says the model has moved on since the bike was received.
     await expect(page.getByTestId("price-note")).toContainText("Model price is now Rs. 500,000")
-    await expect(page.getByTestId("price-note")).toContainText("received at Rs. 450,000")
+    await expect(page.getByTestId("price-note")).toContainText("this bike's supplier price is Rs. 450,000")
 
     await page.getByRole("button", { name: /Complete Sale/ }).click()
     await page.waitForURL(/\/dashboard\/sales\/[^/]+\/invoice/, { timeout: 60_000 })
